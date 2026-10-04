@@ -1,0 +1,10 @@
+.vscode/
+__pycache__/
+entorno/
+MediaMTX/
+
+.env
+*.pyc
+MediaMTX.exe
+auto.crt
+auto.key
