@@ -2,7 +2,7 @@
 import subprocess
 import os
 
-from clases.SystemInfo import SystemInfo, NivelError
+from entidades.SystemInfo import SystemInfo, NivelError
 from datetime import datetime
 
 class MediaMTX:
