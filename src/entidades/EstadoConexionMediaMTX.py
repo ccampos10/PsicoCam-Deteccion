@@ -15,7 +15,7 @@ class EstadoConexion(Enum):
 
 
 class EstadoBoxMediaMTX:
-    """Foto del estado de la senal de un box clinico, para diagnostico y bitacora."""
+    """Foto del estado de la senal de audio de un box clinico, para diagnostico y bitacora."""
 
     def __init__(self, nBox: int):
         self.__nBox = nBox
@@ -26,11 +26,9 @@ class EstadoBoxMediaMTX:
         self.__intentos = 0
         self.__reconexiones = 0
         self.__caidas = 0
-        self.__tramasVideo = 0
         self.__tramasAudio = 0
         self.__descartadas = 0
         self.__segundosRecepcion = 0.0
-        self.__ultimoVideo = None
         self.__ultimoAudio = None
         self.__mensaje = None
         self.__bloqueo = threading.Lock()
@@ -72,10 +70,6 @@ class EstadoBoxMediaMTX:
         return self.__caidas
 
     @property
-    def tramasVideo(self) -> int:
-        return self.__tramasVideo
-
-    @property
     def tramasAudio(self) -> int:
         return self.__tramasAudio
 
@@ -89,10 +83,6 @@ class EstadoBoxMediaMTX:
         return self.__segundosRecepcion
 
     @property
-    def ultimoVideo(self) -> float:
-        return self.__ultimoVideo
-
-    @property
     def ultimoAudio(self) -> float:
         return self.__ultimoAudio
 
@@ -101,24 +91,10 @@ class EstadoBoxMediaMTX:
         return self.__mensaje
 
     @property
-    def segundosSinVideo(self) -> float:
-        if self.__ultimoVideo is None:
-            return None
-        return time.time() - self.__ultimoVideo
-
-    @property
     def segundosSinAudio(self) -> float:
         if self.__ultimoAudio is None:
             return None
         return time.time() - self.__ultimoAudio
-
-    @property
-    def recibirVideo(self) -> bool:
-        return self.hayVideo
-
-    @property
-    def hayVideo(self) -> bool:
-        return self.__tramasVideo > 0
 
     @property
     def hayAudio(self) -> bool:
@@ -158,9 +134,6 @@ class EstadoBoxMediaMTX:
     def marcarRecepcion(self, trama):
         ahora = time.time()
         with self.__bloqueo:
-            if trama.hayVideo:
-                self.__tramasVideo += 1
-                self.__ultimoVideo = ahora
             if trama.hayAudio:
                 self.__tramasAudio += 1
                 self.__ultimoAudio = ahora
@@ -176,7 +149,7 @@ class EstadoBoxMediaMTX:
                 f"transporte: {self.__transporte}, alternativa: {self.__alternativa}, "
                 f"intentos: {self.__intentos}, "
                 f"reconexiones: {self.__reconexiones}, caidas: {self.__caidas}, "
-                f"tramasVideo: {self.__tramasVideo}, tramasAudio: {self.__tramasAudio}, "
+                f"tramasAudio: {self.__tramasAudio}, "
                 f"descartadas: {self.__descartadas}, audioRecibido: {self.__segundosRecepcion:.1f}s, "
                 f"mensaje: {self.__mensaje} }}")
 

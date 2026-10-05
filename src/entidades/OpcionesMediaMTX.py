@@ -1,16 +1,16 @@
 class OpcionesMediaMTX:
-    """Ajustes de la recepcion de MediaMTX y de la reconexion automatica.
+    """Ajustes de la recepcion de audio de MediaMTX y de la reconexion automatica.
 
-    SCRUM-506: parametros de red y decodificacion del stream.
+    Solo se trata la pista de audio incrustada en el video (PCM s16le listo
+    para ASR): no hay parametros de video.
+
+    SCRUM-506: parametros de red y decodificacion del audio.
     SCRUM-507: ``colaMaxima`` y ``milisegundosAudio`` gobiernan el flujo continuo.
     SCRUM-508: ``delayInicialReconexion``, ``factorReconexion``, ``delayMaximoReconexion``,
     ``jitter`` y ``maxIntentos`` definen la politica de reconexion ante caidas de red.
     """
 
     def __init__(self,
-                 ancho: int = 640,
-                 alto: int = 480,
-                 fps: int = 15,
                  muestreoAudio: int = 16000,
                  canalesAudio: int = 1,
                  milisegundosAudio: int = 100,
@@ -23,14 +23,9 @@ class OpcionesMediaMTX:
                  delayMaximoReconexion: float = 30.0,
                  jitter: float = 0.2,
                  maxIntentos: int = 0,
-                 transportePreferido: str = None,
                  intentosAntesDeAlternativa: int = 3,
                  colaMaxima: int = 250,
-                 timeoutConsumidor: float = 0.0,
                  probeTcp: bool = True):
-        self.__ancho = max(2, int(ancho))
-        self.__alto = max(2, int(alto))
-        self.__fps = max(1, int(fps))
         self.__muestreoAudio = max(8000, int(muestreoAudio))
         self.__canalesAudio = max(1, int(canalesAudio))
         self.__milisegundosAudio = max(20, int(milisegundosAudio))
@@ -43,23 +38,9 @@ class OpcionesMediaMTX:
         self.__delayMaximoReconexion = max(self.__delayInicialReconexion, float(delayMaximoReconexion))
         self.__jitter = min(1.0, max(0.0, float(jitter)))
         self.__maxIntentos = max(0, int(maxIntentos))
-        self.__transportePreferido = transportePreferido or None
         self.__intentosAntesDeAlternativa = max(0, int(intentosAntesDeAlternativa))
         self.__colaMaxima = max(1, int(colaMaxima))
-        self.__timeoutConsumidor = max(0.0, float(timeoutConsumidor))
         self.__probeTcp = bool(probeTcp)
-
-    @property
-    def ancho(self) -> int:
-        return self.__ancho
-
-    @property
-    def alto(self) -> int:
-        return self.__alto
-
-    @property
-    def fps(self) -> int:
-        return self.__fps
 
     @property
     def muestreoAudio(self) -> int:
@@ -81,11 +62,6 @@ class OpcionesMediaMTX:
     @property
     def bytesPorBloqueAudio(self) -> int:
         return self.muestrasPorBloque * self.__canalesAudio * 2
-
-    @property
-    def bytesPorFotograma(self) -> int:
-        """Bytes de video crudos BGR24 por fotograma."""
-        return self.__ancho * self.__alto * 3
 
     @property
     def ffmpegPath(self) -> str:
@@ -125,10 +101,6 @@ class OpcionesMediaMTX:
         return self.__maxIntentos
 
     @property
-    def transportePreferido(self) -> str:
-        return self.__transportePreferido
-
-    @property
     def intentosAntesDeAlternativa(self) -> int:
         """Fallos consecutivos del protocolo primario antes de probar el de respaldo."""
         return self.__intentosAntesDeAlternativa
@@ -138,17 +110,12 @@ class OpcionesMediaMTX:
         return self.__colaMaxima
 
     @property
-    def timeoutConsumidor(self) -> float:
-        return self.__timeoutConsumidor
-
-    @property
     def probeTcp(self) -> bool:
         return self.__probeTcp
 
     @property
     def toJSON(self) -> str:
-        return (f"{{ video: {self.__ancho}x{self.__alto}@{self.__fps}fps, "
-                f"audio: {self.__muestreoAudio}Hz x{self.__canalesAudio} "
+        return (f"{{ audio: {self.__muestreoAudio}Hz x{self.__canalesAudio} "
                 f"({self.__milisegundosAudio}ms), timeoutSinDatos: {self.__timeoutSinDatos}s, "
                 f"reconexion: {self.__delayInicialReconexion}s x{self.__factorReconexion} "
                 f"hasta {self.__delayMaximoReconexion}s, maxIntentos: {self.__maxIntentos} }}")
