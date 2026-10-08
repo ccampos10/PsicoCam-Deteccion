@@ -1,6 +1,10 @@
 import obsws_python as obs
 from datetime import datetime
+import ipaddress
+import re
+import socket
 
+from concurrent.futures import ThreadPoolExecutor
 from Interfaces.IStreaming import IStreaming
 from Interfaces.IRegistroBitacora import IRegistroBitacora
 from entidades.SystemInfo import SystemInfo, NivelError
@@ -57,6 +61,79 @@ class ObsAdaptador(IStreaming):
         except Exception as error:
             self.__registrarError(f"No se pudo detener la transmisión del Box {nBox}: {error}", NivelError.GRAVE)
             return False
+
+    def descubrirBoxes(self, red: str = None, puerto: int = 4455, password: str = None) -> dict:
+        """Escanea la red en busca de OBS activos y devuelve {numeroBox: ip}."""
+        red = red or self.__detectarRedLocal()
+        try:
+            redIp = ipaddress.ip_network(red, strict=False)
+        except (ValueError, TypeError):
+            self.__registrarError(f"No se pudo determinar la red a escanear: {red}", NivelError.ADVERTENCIA)
+            return {}
+
+        if redIp.num_addresses > 1024:
+            self.__registrarError(f"La red {redIp} es demasiado grande para escanear (máximo /22)", NivelError.ADVERTENCIA)
+            return {}
+
+        boxes = {}
+        for ip in self.__buscarIpsConPuertoAbierto(redIp, puerto):
+            nBox = self.__identificarBox(ip, puerto, password)
+            if nBox is None:
+                continue
+            if nBox in boxes:
+                self.__registrarError(
+                    f"El Box {nBox} aparece en más de una IP ({boxes[nBox]} y {ip}); se conserva la primera",
+                    NivelError.ADVERTENCIA)
+                continue
+            boxes[nBox] = ip
+        return boxes
+
+    def __buscarIpsConPuertoAbierto(self, redIp, puerto: int) -> list:
+        ips = [str(ip) for ip in redIp.hosts()]
+        with ThreadPoolExecutor(max_workers=100) as pool:
+            abiertos = list(pool.map(lambda ip: self.__puertoAbierto(ip, puerto), ips))
+        return [ip for ip, abierto in zip(ips, abiertos) if abierto]
+
+    @staticmethod
+    def __puertoAbierto(ip: str, puerto: int, espera: float = 0.5) -> bool:
+        try:
+            with socket.create_connection((ip, puerto), timeout=espera):
+                return True
+        except OSError:
+            return False
+
+    def __identificarBox(self, ip: str, puerto: int, password: str):
+        try:
+            cliente = obs.ReqClient(host=ip, port=puerto, password=password, timeout=3)
+        except Exception as error:
+            self.__registrarError(f"El puerto {puerto} de {ip} está abierto pero no respondió como OBS: {error}", NivelError.ADVERTENCIA)
+            return None
+
+        try:
+            escenas = [escena["sceneName"] for escena in cliente.get_scene_list().scenes]
+        except Exception as error:
+            self.__registrarError(f"No se pudieron leer las escenas de OBS en {ip}: {error}", NivelError.ADVERTENCIA)
+            return None
+        finally:
+            cliente.disconnect()
+
+        for nombre in escenas:
+            coincidencia = re.fullmatch(r"BOX-(\d+)", nombre.strip(), re.IGNORECASE)
+            if coincidencia:
+                return int(coincidencia.group(1))
+
+        self.__registrarError(f"El OBS de {ip} no tiene ninguna escena con el formato BOX-X", NivelError.ADVERTENCIA)
+        return None
+
+    @staticmethod
+    def __detectarRedLocal():
+        """Si no se configura una red, asume la /24 de la IP local de este equipo."""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("10.255.255.255", 1))
+                return f"{s.getsockname()[0]}/24"
+        except OSError:
+            return None
 
     def __registrarError(self, descripcion: str, nivel: NivelError):
         error = SystemInfo(descripcion, nivel, datetime.now())
