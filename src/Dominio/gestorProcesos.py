@@ -1,5 +1,4 @@
 import multiprocessing as mp
-import time
 
 from pipeline import Pipeline
 
@@ -30,9 +29,11 @@ class GestorProcesos():
 
     def detener_proceso(self, nBox: int):
         self.__limpiar_lista()
-        proceso, stop_event = self.__procesos.get(nBox)
-        if proceso is None:
+        dato = self.__procesos.get(nBox)
+        if dato is None:
             return
+
+        proceso, stop_event = dato
         
         nombre = proceso.name
         stop_event.set()
