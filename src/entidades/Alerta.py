@@ -24,6 +24,22 @@ class Alerta:
         return self.__supervisor
 
     @property
+    def fecha(self) -> datetime:
+        return self.__fecha
+
+    @property
+    def nBox(self) -> int:
+        return self.__nBox
+
+    @property
+    def categoria(self) -> CategoriaAlerta:
+        return self.__categoria
+
+    @property
+    def nivel(self) -> NivelAlerta:
+        return self.__nivel
+
+    @property
     def toJSON(self):
         return f"{{ fecha: {self.__fecha}, nBox: {self.__nBox}, categoria: {self.__categoria}, nivel: {self.__nivel}, supervisor: {self.__supervisor}, fragmentoConversacion: {self.__fragmentoConversacion} }}"
 
