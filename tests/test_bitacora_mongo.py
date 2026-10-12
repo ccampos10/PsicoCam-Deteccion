@@ -1,7 +1,7 @@
 import sys
 import unittest
 from datetime import datetime
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, "src")
 
@@ -43,10 +43,10 @@ class BitacoraMongoTest(unittest.TestCase):
 
         self.assertEqual(str(coleccion.insert_one.call_args.args[0]["alerta"]), "507f1f77bcf86cd799439011")
 
+    @patch.dict("os.environ", {}, clear=True)
     def test_exige_uri_si_no_se_inyecta_cliente(self):
         with self.assertRaises(ValueError):
             BitacoraMongo(uri=None)
-
 
 if __name__ == "__main__":
     unittest.main()

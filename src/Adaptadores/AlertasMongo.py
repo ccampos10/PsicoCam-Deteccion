@@ -24,13 +24,13 @@ class AlertasMongo(IRegistroAlertas):
     SCRUM-591: implementa ``registrar(alerta)`` de IRegistroAlertas.
     SCRUM-592: se conecta al documento (coleccion) ``alertas``.
     SCRUM-593: URI y base de datos configurables via .env
-        (MONGO_URI, MONGO_DB_NAME).
+        (MONGODB_URI, MONGODB_DATABASE).
     """
 
     def __init__(self, uri=None, nombre_bd=None, nombre_coleccion=COLECCION_ALERTAS,
                  cliente=None):
-        self.__uri = uri or os.getenv("MONGO_URI", URI_POR_DEFECTO)
-        self.__nombre_bd = nombre_bd or os.getenv("MONGO_DB_NAME", BD_POR_DEFECTO)
+        self.__uri = uri or os.getenv("MONGODB_URI", URI_POR_DEFECTO)
+        self.__nombre_bd = nombre_bd or os.getenv("MONGODB_DATABASE", BD_POR_DEFECTO)
         self.__nombre_coleccion = nombre_coleccion or COLECCION_ALERTAS
         if cliente is not None:
             self.__cliente = cliente
