@@ -3,6 +3,7 @@ from datetime import datetime
 from Interfaces.IHorarioClinico import IHorarioClinico
 from Interfaces.IHorarioOperacion import IHorarioOperacion
 from entidades.SesionClinica import SesionClinica
+from gestorProcesos import GestorProcesos
 
 class Orquestador:
     def __init__(self, adaptador_clinico: IHorarioClinico, adaptador_operativo: IHorarioOperacion, cantidad_boxes: int = 5):
@@ -13,8 +14,9 @@ class Orquestador:
         self.__fin_operaciones: datetime = None
         self.__cola_programada: list[tuple[datetime, list[SesionClinica]]] = []
         self.__sesiones_activas: list[SesionClinica] = []
+        self.__gestorProcesos = GestorProcesos()
 
-    def iniciarProceso(self, nBox: int):
+    def iniciarProceso(self, nBox: int, supervisor: str):
         print(f"[Orquestador] Iniciando proceso para el BOX {nBox}")
 
     def detenerProceso(self, nBox: int):
