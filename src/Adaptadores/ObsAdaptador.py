@@ -1,0 +1,143 @@
+import obsws_python as obs
+from datetime import datetime
+import ipaddress
+import re
+import socket
+
+from concurrent.futures import ThreadPoolExecutor
+from Interfaces.IStreaming import IStreaming
+from Interfaces.IRegistroBitacora import IRegistroBitacora
+from entidades.SystemInfo import SystemInfo, NivelError
+from entidades.ConfiguracionBoxOBS import ConfiguracionBoxOBS
+
+
+class ObsAdaptador(IStreaming):
+    """Adaptador que implementa IStreaming usando el WebSocket de OBS Studio
+    para controlar remotamente la transmisión de cada box clínico."""
+
+    def __init__(self, configuraciones: dict, registroBitacora: IRegistroBitacora = None):
+        self.__configuraciones = configuraciones
+        self.__registroBitacora = registroBitacora
+        self.__clientes = {}
+
+    def conectar(self, nBox: int):
+        config = self.__configuraciones.get(nBox)
+        if not config:
+            self.__registrarError(f"No existe configuración de OBS para el Box {nBox}", NivelError.GRAVE)
+            return None
+
+        try:
+            cliente = obs.ReqClient(
+                host=config.host,
+                port=config.puerto,
+                password=config.password,
+                timeout=3,
+            )
+            self.__clientes[nBox] = cliente
+            return cliente
+        except Exception as error:
+            self.__registrarError(f"No se pudo conectar a OBS en el Box {nBox}: {error}", NivelError.GRAVE)
+            return None
+
+    def iniciar(self, nBox: int):
+        cliente = self.__clientes.get(nBox) or self.conectar(nBox)
+        if not cliente:
+            return False
+        try:
+            cliente.start_stream()
+            return True
+        except Exception as error:
+            self.__registrarError(f"No se pudo iniciar la transmisión del Box {nBox}: {error}", NivelError.GRAVE)
+            return False
+
+    def detener(self, nBox: int):
+        cliente = self.__clientes.get(nBox)
+        if not cliente:
+            self.__registrarError(f"No hay conexión activa con el Box {nBox} para detener la transmisión", NivelError.ADVERTENCIA)
+            return False
+        try:
+            cliente.stop_stream()
+            return True
+        except Exception as error:
+            self.__registrarError(f"No se pudo detener la transmisión del Box {nBox}: {error}", NivelError.GRAVE)
+            return False
+
+    def descubrirBoxes(self, red: str = None, puerto: int = 4455, password: str = None) -> dict:
+        """Escanea la red en busca de OBS activos y devuelve {numeroBox: ip}."""
+        red = red or self.__detectarRedLocal()
+        try:
+            redIp = ipaddress.ip_network(red, strict=False)
+        except (ValueError, TypeError):
+            self.__registrarError(f"No se pudo determinar la red a escanear: {red}", NivelError.ADVERTENCIA)
+            return {}
+
+        if redIp.num_addresses > 1024:
+            self.__registrarError(f"La red {redIp} es demasiado grande para escanear (máximo /22)", NivelError.ADVERTENCIA)
+            return {}
+
+        boxes = {}
+        for ip in self.__buscarIpsConPuertoAbierto(redIp, puerto):
+            nBox = self.__identificarBox(ip, puerto, password)
+            if nBox is None:
+                continue
+            if nBox in boxes:
+                self.__registrarError(
+                    f"El Box {nBox} aparece en más de una IP ({boxes[nBox]} y {ip}); se conserva la primera",
+                    NivelError.ADVERTENCIA)
+                continue
+            boxes[nBox] = ip
+        return boxes
+
+    def __buscarIpsConPuertoAbierto(self, redIp, puerto: int) -> list:
+        ips = [str(ip) for ip in redIp.hosts()]
+        with ThreadPoolExecutor(max_workers=100) as pool:
+            abiertos = list(pool.map(lambda ip: self.__puertoAbierto(ip, puerto), ips))
+        return [ip for ip, abierto in zip(ips, abiertos) if abierto]
+
+    @staticmethod
+    def __puertoAbierto(ip: str, puerto: int, espera: float = 0.5) -> bool:
+        try:
+            with socket.create_connection((ip, puerto), timeout=espera):
+                return True
+        except OSError:
+            return False
+
+    def __identificarBox(self, ip: str, puerto: int, password: str):
+        try:
+            cliente = obs.ReqClient(host=ip, port=puerto, password=password, timeout=3)
+        except Exception as error:
+            self.__registrarError(f"El puerto {puerto} de {ip} está abierto pero no respondió como OBS: {error}", NivelError.ADVERTENCIA)
+            return None
+
+        try:
+            escenas = [escena["sceneName"] for escena in cliente.get_scene_list().scenes]
+        except Exception as error:
+            self.__registrarError(f"No se pudieron leer las escenas de OBS en {ip}: {error}", NivelError.ADVERTENCIA)
+            return None
+        finally:
+            cliente.disconnect()
+
+        for nombre in escenas:
+            coincidencia = re.fullmatch(r"BOX-(\d+)", nombre.strip(), re.IGNORECASE)
+            if coincidencia:
+                return int(coincidencia.group(1))
+
+        self.__registrarError(f"El OBS de {ip} no tiene ninguna escena con el formato BOX-X", NivelError.ADVERTENCIA)
+        return None
+
+    @staticmethod
+    def __detectarRedLocal():
+        """Si no se configura una red, asume la /24 de la IP local de este equipo."""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("10.255.255.255", 1))
+                return f"{s.getsockname()[0]}/24"
+        except OSError:
+            return None
+
+    def __registrarError(self, descripcion: str, nivel: NivelError):
+        error = SystemInfo(descripcion, nivel, datetime.now())
+        if self.__registroBitacora:
+            self.__registroBitacora.registrar(error)
+        else:
+            print(f"[BITACORA-PENDIENTE] {error.toJSON}")
