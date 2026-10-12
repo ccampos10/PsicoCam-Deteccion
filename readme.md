@@ -79,7 +79,21 @@ El archivo main.py se encargará de inicializar los componentes necesarios para 
 | Dependencia | Versión | Uso |
 | --- | --- | --- |
 | python-dotenv | 1.2.4 | Leer las variables de entorno desde el archivo .env |
-## Recepción continua de audio desde MediaMTX (SCRUM-427)
+
+## Horario de operación en MongoDB
+
+`src/Adaptadores/HorarioOpMongo.py` implementa `IHorarioOperacion` y consulta el primer documento de la colección `hora_operacion` (configurable mediante `MONGODB_HORA_OPERACION_COLLECTION`).
+
+Configura en `.env`:
+
+```txt
+MONGODB_URI = "mongodb://localhost:27017"
+MONGODB_DATABASE = "psicocam"
+MONGODB_HORA_OPERACION_COLLECTION = "hora_operacion"
+```
+
+El documento debe contener `horaInicio` y `horaTermino`. El adaptador acepta fechas BSON de MongoDB o cadenas ISO 8601, y devuelve una tupla de objetos `datetime`.
+## Recepción continua de audio y video desde MediaMTX (SCRUM-427)
 
 El sistema se suscribe a los *paths* publicados en MediaMTX y entrega la pista
 de audio incrustada en el video de forma continua al resto del programa, con
