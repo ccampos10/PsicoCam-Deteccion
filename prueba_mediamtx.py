@@ -3,7 +3,7 @@
 Levanta un emulador de MediaMTX con ffmpeg en modo listener SRT, conecta el
 adaptador real del proyecto y verifica:
   1. SCRUM-506 URL y parametros de red correctos.
-  2. SCRUM-507 recepcion continua de audio y video.
+  2. SCRUM-507 recepcion continua de la pista de audio incrustada en el video.
   3. SCRUM-508 reconexion automatica tras la caida del servidor y su regreso.
 """
 import array
@@ -177,18 +177,13 @@ class BitacoraMemoria:
 
 class Consumidor(IConsumidorAudiovisual):
     def __init__(self):
-        self.fotogramas = 0
         self.bloques = 0
         self.muestras = 0
         self.energia = 0
-        self.formas = set()
         self.bloqueo = threading.Lock()
 
     def recibir(self, trama):
         with self.bloqueo:
-            if trama.hayVideo:
-                self.fotogramas += 1
-                self.formas.add((trama.imagen.shape, str(trama.imagen.dtype)))
             if trama.hayAudio:
                 self.bloques += 1
                 self.muestras += trama.numeroMuestras
@@ -220,7 +215,7 @@ def main():
         nBox=1, host="127.0.0.1", puerto=PUERTO_SRT, canal=CANAL,
         protocolo="srt", latenciaMs=250)
 
-    opciones = OpcionesMediaMTX(ancho=320, alto=240, fps=10, muestreoAudio=16000,
+    opciones = OpcionesMediaMTX(muestreoAudio=16000,
                                 milisegundosAudio=100, delayInicialReconexion=1.0,
                                 factorReconexion=1.6, delayMaximoReconexion=4.0,
                                 jitter=0.0, timeoutSinDatos=5.0, timeoutEstablecimiento=6.0,
@@ -234,27 +229,20 @@ def main():
               f"URL de lectura SRT de MediaMTX correcta: {configuracion.url}")
     comprobar(adaptador.iniciar(1), "adaptador iniciado")
 
-    print("\n=== SCRUM-507: recepcion continua de audio y video ===")
+    print("\n=== SCRUM-507: recepcion continua de audio ===")
     time.sleep(8)
     estado = adaptador.estado(1)
     comprobar(estado.estado == EstadoConexion.CONECTADO, f"estado CONECTADO ({estado.estado.value})")
-    comprobar(consumidor.fotogramas > 30,
-              f"fotogramas de video recibidos: {consumidor.fotogramas}")
     comprobar(consumidor.bloques > 30, f"bloques de audio recibidos: {consumidor.bloques}")
     comprobar(consumidor.muestras > consumidor.bloques * 1000,
               f"muestras de audio: {consumidor.muestras}")
     rms = (consumidor.energia / consumidor.muestras) ** 0.5 if consumidor.muestras else 0
     comprobar(1000 < rms < 20000, f"señal de audio util, no silencio (rms={rms:.0f})")
-    comprobar(all(f == ((240, 320, 3), 'uint8') for f in consumidor.formas),
-              f"fotogramas BGR uint8 de 320x240: {consumidor.formas}")
-    frame = adaptador.obtenerFrame(1)
-    comprobar(frame is not None and frame.shape == (240, 320, 3),
-              "obtenerFrame entrega el ultimo fotograma")
     comprobar(adaptador.estado(1).tramasAudio == consumidor.bloques,
               "el adaptador contabiliza las tramas entregadas")
 
     print("\n=== SCRUM-508: caida de red y reconexion automatica ===")
-    fotogramasAntes = consumidor.fotogramas
+    bloquesAntes = consumidor.bloques
     caidasAntes = estado.caidas
     publicador.detener()
     print("  la camara dejo de publicar (caida de red)")
@@ -262,15 +250,15 @@ def main():
     comprobar(estado.caidas > caidasAntes,
               f"la caida quedo registrada (caidas={estado.caidas}, mensaje='{estado.mensaje}')")
     with consumidor.bloqueo:
-        fotogramasAlCaer = consumidor.fotogramas
+        bloquesAlCaer = consumidor.bloques
     time.sleep(3)
     with consumidor.bloqueo:
-        comproacion = consumidor.fotogramas
-    comprobar(comproacion <= fotogramasAlCaer + 2,
-              f"el box quedo sin senal (fotogramas {fotogramasAlCaer} -> {comproacion})")
-    sinVideo = adaptador.estado(1).segundosSinVideo or 0.0
-    comprobar(sinVideo > 3,
-              f"llego a detectar la ausencia de video ({sinVideo:.1f}s)")
+        comproacion = consumidor.bloques
+    comprobar(comproacion <= bloquesAlCaer + 2,
+              f"el box quedo sin senal (bloques {bloquesAlCaer} -> {comproacion})")
+    sinAudio = adaptador.estado(1).segundosSinAudio or 0.0
+    comprobar(sinAudio > 3,
+              f"llego a detectar la ausencia de audio ({sinAudio:.1f}s)")
     avisos = [r.descripcion for r in bitacora.registros if r.nivel.name == "ADVERTENCIA"]
     comprobar(any("perdio la senal" in d for d in avisos),
               "la perdida de senal se registro en bitacora")
@@ -280,12 +268,12 @@ def main():
     limite = time.time() + 90
     while time.time() < limite:
         with consumidor.bloqueo:
-            nuevo = consumidor.fotogramas
-        if nuevo > fotogramasAntes + 20:
+            nuevo = consumidor.bloques
+        if nuevo > bloquesAntes + 20:
             break
         time.sleep(1)
-    comprobar(consumidor.fotogramas > fotogramasAntes + 20,
-              f"la senal se restablecio sola (fotogramas {fotogramasAntes} -> {consumidor.fotogramas})")
+    comprobar(consumidor.bloques > bloquesAntes + 20,
+              f"la senal se restablecio sola (bloques {bloquesAntes} -> {consumidor.bloques})")
     comprobar(estado.reconexiones >= 1, f"reconexiones registradas: {estado.reconexiones}")
     comprobar(estado.estado == EstadoConexion.CONECTADO, f"estado final CONECTADO ({estado.estado.value})")
 

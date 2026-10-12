@@ -11,7 +11,6 @@ from dotenv import load_dotenv
 
 from Interfaces.IConsumidorAudiovisual import IConsumidorAudiovisual
 from Adaptadores.MediaMTXAdaptador import MediaMTXAdaptador
-from Adaptadores.Transporte.FabricaTransporte import FabricaTransporte
 from Dominio.configuracionMediaMTX import (CANTIDAD_BOXES, boxesSinConfigurar,
                                            cargarConfiguracionesMediamtx, cargarOpcionesMediaMTX,
                                            resumenConfiguraciones)
@@ -32,16 +31,15 @@ class MockHorarioOperacion(IHorarioOperacion):
         return inicio, fin
 
 class ConsumidorDemostracion(IConsumidorAudiovisual):
+    """Consumidor minimo que evidencia el audio listo para ASR y analisis acustico."""
+
     def __init__(self):
-        self.__fotogramas = 0
         self.__bloques = 0
         self.__muestras = 0
         self.__energia = 0
         self.__ultimoInforme = time.monotonic()
 
     def recibir(self, trama):
-        if trama.hayVideo:
-            self.__fotogramas += 1
         if trama.hayAudio:
             self.__bloques += 1
             self.__muestras += trama.numeroMuestras
@@ -53,9 +51,8 @@ class ConsumidorDemostracion(IConsumidorAudiovisual):
             self.__ultimoInforme = ahora
             rms = (self.__energia / self.__muestras) ** 0.5 if self.__muestras else 0.0
             print(f"[SENAL] ultimo: {trama.toJSON}")
-            print(f"[SENAL] acumulado: fotogramas={self.__fotogramas}, "
-                  f"bloquesAudio={self.__bloques}, muestras={self.__muestras}, rms={rms:.1f}")
-            self.__fotogramas = 0
+            print(f"[SENAL] acumulado: bloquesAudio={self.__bloques}, "
+                  f"muestras={self.__muestras}, rms={rms:.1f}")
             self.__bloques = 0
             self.__muestras = 0
             self.__energia = 0
@@ -78,8 +75,6 @@ def main():
     for linea in resumenConfiguraciones(configuraciones):
         print(f"  - {linea}")
     print(f"Ajustes de recepcion: {opciones.toJSON}")
-    fabrica = FabricaTransporte(opciones.transportePreferido)
-    print(f"Transportes disponibles: {fabrica.nombresDisponibles(opciones.ffmpegPath)}")
 
     servicio = None
     if os.getenv("INICIAR_MEDIAMTX", "False").lower() in ("1", "true", "t", "yes", "si", "sí"):

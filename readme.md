@@ -79,15 +79,17 @@ El archivo main.py se encargará de inicializar los componentes necesarios para 
 | Dependencia | Versión | Uso |
 | --- | --- | --- |
 | python-dotenv | 1.2.4 | Leer las variables de entorno desde el archivo .env |
-## Recepción continua de audio y video desde MediaMTX (SCRUM-427)
+## Recepción continua de audio desde MediaMTX (SCRUM-427)
 
-El sistema se suscribe a los *paths* publicados en MediaMTX y entrega audio y video
-de forma continua al resto del programa, con reconexión automática ante caídas.
+El sistema se suscribe a los *paths* publicados en MediaMTX y entrega la pista
+de audio incrustada en el video de forma continua al resto del programa, con
+reconexión automática ante caídas. El video se descarta en ffmpeg (`-map 0:a:0
+-vn`) y nunca llega a Python: solo se trata audio PCM s16le listo para ASR y
+análisis acústico.
 
 ### Requisitos
 - **MediaMTX** (por ejemplo `mediamtx-bin`) con SRT habilitado en el puerto 8890.
 - **ffmpeg** con soporte SRT en el sistema: `ffmpeg -protocols | grep srt`.
-  PyAV y OpenCV no incluyen el protocolo SRT, por eso la recepción se delega a ffmpeg.
 
 ### Variables de entorno
 | Variable | Descripción | Por defecto |
@@ -97,7 +99,6 @@ de forma continua al resto del programa, con reconexión automática ante caída
 | `MEDIAMTX_CANAL_BOX1..5` | Path que publica cada box | vacío |
 | `MEDIAMTX_LATENCIA_MS` | Latencia SRT de lectura | `250` |
 | `MEDIAMTX_PROTOCOLO_ALTERNATIVO` | `rtsp` activa el plan B | vacío |
-| `MEDIAMTX_ANCHO` / `MEDIAMTX_ALTO` / `MEDIAMTX_FPS` | Formato del video entregado | `320` / `240` / `10` |
 | `MEDIAMTX_MUESTREO_AUDIO` | Frecuencia del audio entregado | `16000` |
 | `MEDIAMTX_TIMEOUT_SIN_DATOS` | Segundos sin datos para declarar caída | `5` |
 | `INICIAR_MEDIAMTX` | Levanta el servicio MediaMTX local | `False` |
@@ -109,12 +110,9 @@ La URL de lectura se construye como
 ### Archivos involucrados
 - `src/Adaptadores/MediaMTXAdaptador.py`: suscripción por box, watchdog, reconexión
   con backoff y plan B a RTSP.
-- `src/Adaptadores/Transporte/TransporteFFmpeg.py`: decodificación. Video BGR de tamaño
-  fijo por `pipe:1` y audio PCM s16le por `pipe:2`.
-- `src/Adaptadores/Transporte/TransporteOpenCV.py`: alternativa con OpenCV (solo video)
-  cuando ffmpeg no está disponible.
-- `src/Adaptadores/Transporte/FabricaTransporte.py`: selecciona el transporte viable.
-- `src/Interfaces/IConsumidorAudiovisual.py`: contrato para recibir las tramas.
+- `src/Adaptadores/Transporte/TransporteFFmpeg.py`: extrae solo la pista de audio
+  incrustada (`-map 0:a:0 -vn`) como PCM s16le por `pipe:1`.
+- `src/Interfaces/IConsumidorAudiovisual.py`: contrato para recibir los bloques de audio.
 - `src/entidades/ConfiguracionBoxMediaMTX.py`, `EstadoConexionMediaMTX.py`,
   `TramaAudiovisual.py`, `OpcionesMediaMTX.py`: configuración, estado y datos.
 - `src/Dominio/configuracionMediaMTX.py`: lectura de la configuración desde `.env`.
@@ -123,19 +121,17 @@ La URL de lectura se construye como
 ```bash
 python main.py
 ```
-`main.py` muestra el estado de cada box y las tramas entregadas, para comprobar que la
-señal está lista para ASR y análisis acústico.
+`main.py` muestra el estado de cada box y los bloques de audio entregados, para
+comprobar que la señal está lista para ASR y análisis acústico.
 
 ### Prueba end-to-end
 ```bash
 python prueba_mediamtx.py
 ```
 La prueba levanta un servidor MediaMTX real, publica un stream de prueba, verifica la
-recepción de audio y video, corta la publicación para comprobar la caída y verifica que
+recepción de audio, corta la publicación para comprobar la caída y verifica que
 la suscripción se restablece sola.
 
 ### Notas
 - La latencia se controla con el parámetro `latency` de SRT. No se usan
   `-flags low_delay` ni `-fflags nobuffer` porque descartan el audio que llega con retraso.
-- Si el flujo no trae audio o video, el transporte reintenta con una salida de un solo
-  tipo antes de declarar la caída.

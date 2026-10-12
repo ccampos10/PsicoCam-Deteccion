@@ -38,7 +38,11 @@ class ErrorTransporte(Exception):
 
 
 class ITransporteAudiovisual(ABC):
-    """Puerto de transporte de medios: abre el canal y entrega tramas en vivo."""
+    """Puerto de transporte de medios: abre el canal y entrega audio en vivo.
+
+    Solo se trata la pista de audio incrustada en el video (el video se
+    descarta en el transporte y nunca llega a Python).
+    """
 
     @property
     @abstractmethod
@@ -49,11 +53,6 @@ class ITransporteAudiovisual(ABC):
     @abstractmethod
     def url(self) -> str:
         """URL de suscripcion efectivamente utilizada."""
-
-    @property
-    @abstractmethod
-    def leyendoVideo(self) -> bool:
-        pass
 
     @property
     @abstractmethod
