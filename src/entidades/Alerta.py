@@ -20,8 +20,28 @@ class Alerta:
         self.__fragmentoConversacion = fragmentoConversacion
 
     @property
+    def fecha(self):
+        return self.__fecha
+
+    @property
+    def nBox(self):
+        return self.__nBox
+
+    @property
+    def categoria(self) -> CategoriaAlerta:
+        return self.__categoria
+
+    @property
+    def nivel(self) -> NivelAlerta:
+        return self.__nivel
+
+    @property
     def supervisor(self):
         return self.__supervisor
+
+    @property
+    def fragmentoConversacion(self):
+        return self.__fragmentoConversacion
 
     @property
     def toJSON(self):

@@ -7,7 +7,7 @@ from Interfaces.IStreaming import IStreaming
 from Interfaces.ITransporteAudiovisual import ErrorTransporte
 from Interfaces.IRegistroBitacora import IRegistroBitacora
 from Interfaces.IConsumidorAudiovisual import IConsumidorAudiovisual
-from Adaptadores.Transporte.FabricaTransporte import FabricaTransporte
+from Adaptadores.Transporte.TransporteFFmpeg import TransporteFFmpeg
 from entidades.SystemInfo import SystemInfo, NivelError
 from entidades.TramaAudiovisual import TramaAudiovisual
 from entidades.ConfiguracionBoxMediaMTX import ProtocoloMediaMTX
@@ -18,14 +18,19 @@ MAXIMO_ERRORES_CONSUMIDOR = 5
 
 
 class MediaMTXAdaptador(IStreaming):
-    """Adaptador que recibe en vivo el audio y el video de los boxes desde MediaMTX.
+    """Adaptador que recibe en vivo el audio de los boxes desde MediaMTX.
+
+    El audio viaja incrustado como pista dentro del video que envian las
+    camaras, pero este proyecto solo trata esa pista de audio (el video se
+    descarta en ffmpeg): la senal entregada esta lista para los modelos de
+    transcripcion de voz y analisis acustico.
 
     SCRUM-506: cada box se suscribe con los parametros de red de su
         ``ConfiguracionBoxMediaMTX`` (IP, puerto, canal, protocolo y credenciales).
         Si el protocolo primario falla de forma sostenida, se prueba el de respaldo
         del mismo servidor (SRT <-> RTSP) sin intervencion del operador.
     SCRUM-507: por cada box mantiene abierto un hilo de suscripcion que lee el
-        flujo de forma continua y entrega tramas de audio y video a los
+        audio de forma continua y entrega bloques PCM a los
         consumidores registrados (motores ASR y analisis acustico).
     SCRUM-508: ante la perdida de senal reabre la suscripcion automaticamente con
         retardo progresivo y aleatorio, registrando cada interrupcion en bitacora.
@@ -33,12 +38,16 @@ class MediaMTXAdaptador(IStreaming):
 
     def __init__(self, configuraciones: dict, registroBitacora: IRegistroBitacora = None,
                  opciones: OpcionesMediaMTX = None,
-                 fabrica: FabricaTransporte = None,
-                 consumidores: list = None):
+                 creadorTransporte=None,
+                 consumidores: list = None,
+                 fabrica=None):
         self.__configuraciones = dict(configuraciones or {})
         self.__registroBitacora = registroBitacora
         self.__opciones = opciones or OpcionesMediaMTX()
-        self.__fabrica = fabrica or FabricaTransporte(self.__opciones.transportePreferido)
+        # Compatibilidad: antes se inyectaba FabricaTransporte; ahora el unico
+        # transporte es ffmpeg (solo audio). Se acepta un objeto con .crear(),
+        # un callable (config, opciones) o None (creacion directa).
+        self.__creadorTransporte = creadorTransporte if creadorTransporte is not None else fabrica
         self.__estados = {nBox: EstadoBoxMediaMTX(nBox) for nBox in self.__configuraciones}
         self.__hilos = {}
         self.__senales = {}
@@ -46,7 +55,6 @@ class MediaMTXAdaptador(IStreaming):
         self.__alternativa = {}
         self.__consumidoresPorBox = {nBox: [] for nBox in self.__configuraciones}
         self.__consumidoresGlobales = list(consumidores or [])
-        self.__ultimoFrame = {}
         self.__bloqueo = threading.RLock()
 
     @property
@@ -132,10 +140,6 @@ class MediaMTXAdaptador(IStreaming):
             if lista is not None:
                 lista[:] = [c for c in lista if c is not consumidor]
         return True
-
-    def obtenerFrame(self, nBox: int):
-        """Ultimo fotograma recibido del box, util para diagnostico y pruebas."""
-        return self.__ultimoFrame.get(nBox)
 
     def estado(self, nBox: int) -> EstadoBoxMediaMTX:
         return self.__estados.setdefault(nBox, EstadoBoxMediaMTX(nBox))
@@ -279,7 +283,7 @@ class MediaMTXAdaptador(IStreaming):
             self.__sondaTcp(config)
 
         try:
-            transporte = self.__fabrica.crear(config, self.__opciones)
+            transporte = self.__crearTransporte(config, self.__opciones)
             transporte.abrir()
         except ErrorTransporte as error:
             estado.marcarIntento(EstadoConexion.RECONECTANDO, error.mensaje)
@@ -298,6 +302,19 @@ class MediaMTXAdaptador(IStreaming):
         if anterior is not None and anterior is not transporte:
             anterior.cerrar()
         return transporte
+
+    def __crearTransporte(self, config, opciones):
+        """Crea el transporte ffmpeg (solo audio) para el box.
+
+        Acepta la inyeccion legacy de FabricaTransporte (objeto con .crear) o
+        un callable (config, opciones); por defecto instancia TransporteFFmpeg.
+        """
+        creador = self.__creadorTransporte
+        if creador is None:
+            return TransporteFFmpeg(config, opciones)
+        if hasattr(creador, "crear"):
+            return creador.crear(config, opciones)
+        return creador(config, opciones)
 
     def __sondaTcp(self, config):
         """Comprueba que el puerto del servidor MediaMTX responda antes de lanzar ffmpeg.
@@ -320,8 +337,6 @@ class MediaMTXAdaptador(IStreaming):
     def __entregar(self, nBox: int, trama: TramaAudiovisual):
         estado = self.estado(nBox)
         estado.marcarRecepcion(trama)
-        if trama.hayVideo:
-            self.__ultimoFrame[nBox] = trama.imagen
         with self.__bloqueo:
             consumidores = list(self.__consumidoresPorBox.get(nBox, ())) + \
                 list(self.__consumidoresGlobales)

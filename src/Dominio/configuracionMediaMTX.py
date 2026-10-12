@@ -51,9 +51,6 @@ def cargarConfiguracionesMediamtx(cantidadBoxes: int = CANTIDAD_BOXES) -> dict:
 def cargarOpcionesMediaMTX() -> OpcionesMediaMTX:
     """Ajustes de recepcion y de reconexion automatica tomados del entorno."""
     return OpcionesMediaMTX(
-        ancho=_entero("MEDIAMTX_ANCHO", 640),
-        alto=_entero("MEDIAMTX_ALTO", 480),
-        fps=_entero("MEDIAMTX_FPS", 15),
         muestreoAudio=_entero("MEDIAMTX_MUESTREO_AUDIO", 16000),
         canalesAudio=_entero("MEDIAMTX_CANALES_AUDIO", 1),
         milisegundosAudio=_entero("MEDIAMTX_MS_AUDIO", 100),
@@ -67,7 +64,6 @@ def cargarOpcionesMediaMTX() -> OpcionesMediaMTX:
         jitter=_decimal("MEDIAMTX_RECONEXION_JITTER", 0.2),
         maxIntentos=_entero("MEDIAMTX_RECONEXION_MAX_INTENTOS", 0),
         intentosAntesDeAlternativa=_entero("MEDIAMTX_INTENTOS_ANTES_DE_ALTERNATIVA", 3),
-        transportePreferido=_texto("MEDIAMTX_TRANSPORTE"),
         colaMaxima=_entero("MEDIAMTX_COLA_MAXIMA", 250),
         probeTcp=_booleano("MEDIAMTX_PROBE_TCP", True),
     )

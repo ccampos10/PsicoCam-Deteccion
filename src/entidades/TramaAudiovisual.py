@@ -2,21 +2,23 @@ import time
 
 
 class TramaAudiovisual:
-    """Paquete de senal audiovisual en vivo entregado por el adaptador de streaming.
+    """Bloque de audio en vivo entregado por el adaptador de streaming.
 
-    Una trama puede contener solo video, solo audio o ambos. El audio se entrega
-    como PCM entero de 16 bits little-endian, con la frecuencia de muestreo y la
-    cantidad de canales indicados, formato listo para los motores de
-    transcripcion de voz y para el analisis acustico.
+    El audio viaja incrustado como pista dentro del video que publican las
+    camaras, pero este proyecto solo trata esa pista de audio: el video se
+    descarta en ffmpeg y nunca llega a Python.
+
+    El audio se entrega como PCM entero de 16 bits little-endian, con la
+    frecuencia de muestreo y la cantidad de canales indicados, formato listo
+    para los motores de transcripcion de voz y para el analisis acustico.
     """
 
     BYTES_POR_MUESTRA = 2
 
-    def __init__(self, nBox: int, imagen=None, audio: bytes = None,
+    def __init__(self, nBox: int, audio: bytes = None,
                  muestreo: int = 16000, canales: int = 1,
                  tiempo: float = None, indice: int = 0):
         self.__nBox = nBox
-        self.__imagen = imagen
         self.__audio = audio
         self.__muestreo = muestreo
         self.__canales = canales
@@ -28,13 +30,8 @@ class TramaAudiovisual:
         return self.__nBox
 
     @property
-    def imagen(self):
-        """Fotograma de video como arreglo numpy (HxWx3, BGR) o ``None``."""
-        return self.__imagen
-
-    @property
     def audio(self) -> bytes:
-        """Bloque de audio PCM s16le o ``None`` si la trama solo trae video."""
+        """Bloque de audio PCM s16le."""
         return self.__audio
 
     @property
@@ -55,10 +52,6 @@ class TramaAudiovisual:
         return self.__indice
 
     @property
-    def hayVideo(self) -> bool:
-        return self.__imagen is not None
-
-    @property
     def hayAudio(self) -> bool:
         return self.__audio is not None and len(self.__audio) > 0
 
@@ -77,7 +70,7 @@ class TramaAudiovisual:
 
     @property
     def toJSON(self) -> str:
-        return (f"{{ nBox: {self.__nBox}, indice: {self.__indice}, video: {self.hayVideo}, "
+        return (f"{{ nBox: {self.__nBox}, indice: {self.__indice}, "
                 f"audio: {self.hayAudio}, muestras: {self.numeroMuestras}, "
                 f"muestreo: {self.__muestreo}, tiempo: {self.__tiempo:.3f} }}")
 
