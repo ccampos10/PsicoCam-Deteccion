@@ -28,11 +28,11 @@ class Alerta:
         return self.__nBox
 
     @property
-    def categoria(self):
+    def categoria(self) -> CategoriaAlerta:
         return self.__categoria
 
     @property
-    def nivel(self):
+    def nivel(self) -> NivelAlerta:
         return self.__nivel
 
     @property
