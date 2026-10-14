@@ -3,7 +3,7 @@ from datetime import datetime
 from Interfaces.IHorarioClinico import IHorarioClinico
 from Interfaces.IHorarioOperacion import IHorarioOperacion
 from entidades.SesionClinica import SesionClinica
-from gestorProcesos import GestorProcesos
+from Dominio.gestorProcesos import GestorProcesos
 
 class Orquestador:
     def __init__(self, adaptador_clinico: IHorarioClinico, adaptador_operativo: IHorarioOperacion, cantidad_boxes: int = 5):
