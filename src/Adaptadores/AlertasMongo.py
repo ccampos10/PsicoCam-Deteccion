@@ -24,13 +24,26 @@ class AlertasMongo(IRegistroAlertas):
     SCRUM-591: implementa ``registrar(alerta)`` de IRegistroAlertas.
     SCRUM-592: se conecta al documento (coleccion) ``alertas``.
     SCRUM-593: URI y base de datos configurables via .env
-        (MONGO_URI, MONGO_DB_NAME).
+        (MONGO_URI, MONGO_DB_NAME). Por compatibilidad tambien se acepta
+        MONGODB_URI (usado en otras secciones del .env.example); la
+        precedencia es: parametro > MONGO_URI > MONGODB_URI > localhost.
     """
 
     def __init__(self, uri=None, nombre_bd=None, nombre_coleccion=COLECCION_ALERTAS,
                  cliente=None):
-        self.__uri = uri or os.getenv("MONGO_URI", URI_POR_DEFECTO)
-        self.__nombre_bd = nombre_bd or os.getenv("MONGO_DB_NAME", BD_POR_DEFECTO)
+        import warnings
+        self.__uri = uri or os.getenv("MONGO_URI", None) or os.getenv("MONGODB_URI", URI_POR_DEFECTO)
+        if self.__uri == URI_POR_DEFECTO:
+            warnings.warn(
+                "AlertasMongo: ni MONGO_URI ni MONGODB_URI estan definidas; "
+                f"se usa {URI_POR_DEFECTO} por defecto.",
+                UserWarning,
+            )
+        self.__nombre_bd = (
+            nombre_bd
+            or os.getenv("MONGO_DB_NAME", None)
+            or os.getenv("MONGODB_DATABASE", BD_POR_DEFECTO)
+        )
         self.__nombre_coleccion = nombre_coleccion or COLECCION_ALERTAS
         if cliente is not None:
             self.__cliente = cliente
