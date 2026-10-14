@@ -3,3 +3,4 @@ python-dotenv==1.2.4
 numpy>=1.26
 opencv-python-headless>=4.9
 pymongo==4.10.1
+diart>=0.9
