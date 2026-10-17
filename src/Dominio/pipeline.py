@@ -1,9 +1,9 @@
-
 # Remplazar por los scripts en donde se implementa cada filtro
 from Filtros.filtro import Filtro as IniTransmision
-from Filtros.filtro import Filtro as ObtenerAudio
+from Filtros.ObtenerAudio import ObtenerAudio
+from Filtros.PrepararAudio import PrepararAudio
 from Filtros.filtro import Filtro as Diarizacion
-from Filtros.filtro import Filtro as Transcripcion
+from Filtros.TranscribirAudio import TranscribirAudio as Transcripcion
 from Filtros.filtro import Filtro as ParametrosAcusticos
 from Filtros.filtro import Filtro as DiarizacionYTranscripcion
 from Filtros.filtro import Filtro as Llama
@@ -44,6 +44,11 @@ class Pipeline:
             audio.process(transmision.data)
             # audio.data # Obtiene el objeto que hace referencia al audio en streaming
 
+            # Preparar el audio para el modelo de transcripcion
+            preparacionAudio = PrepararAudio()
+            preparacionAudio.process(audio.data)
+            # preparacionAudio.data # Obtiene el audio transformado listo para el modelo de transcripcion
+
             # Realizar la diarizacion
             diarizacion = Diarizacion()
             diarizacion.process(audio.data)
@@ -51,7 +56,7 @@ class Pipeline:
 
             # Realizar la transcripción
             transcripcion = Transcripcion()
-            transcripcion.process(audio.data)
+            transcripcion.process(preparacionAudio.data)
             # transcripcion.data # Obtiene el objeto que hace referencia a la transcripción
 
             # Obtener parametros acusticos
@@ -93,5 +98,3 @@ class Pipeline:
             if modeloClasificacion.data.existeAlerta:
                 correo = INotificacion()
                 correo.send(modeloClasificacion.data.alerta)
-
-
