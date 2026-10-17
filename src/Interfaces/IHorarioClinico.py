@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from entidades.SesionClinica import SesionClinica
+from src.entidades.SesionClinica import SesionClinica
 
 class IHorarioClinico(ABC):
 
