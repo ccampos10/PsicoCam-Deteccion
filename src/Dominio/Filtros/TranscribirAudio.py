@@ -11,7 +11,6 @@ def crearTranscriptorWhisper(nombreModelo: str = "large",
                              creador=None) -> ITranscriptorAudio:
     if creador is not None:
         return creador(nombreModelo, idioma, dispositivo, registroBitacora)
-
     from Adaptadores.WhisperAdaptador import WhisperAdaptador
     return WhisperAdaptador(
         nombreModelo=nombreModelo,
@@ -69,5 +68,3 @@ class TranscribirAudio(Filtro):
         segmentos = self.__transcriptor.transcribir(data)
         self.__data = segmentos if segmentos is not None else []
         return self.__data
-
-Transcripcion = TranscribirAudio

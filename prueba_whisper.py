@@ -15,6 +15,7 @@ from Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from Dominio.Filtros.PrepararAudio import PrepararAudio
 from Dominio.Filtros.TranscribirAudio import TranscribirAudio
 
+
 class TransporteMicrofonoLocal:
     # Simula ITransporteAudiovisual capturando el microfono local en tiempo real.
 
@@ -88,10 +89,12 @@ class TransporteMicrofonoLocal:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Prueba transcripcion"
+        description="Prueba transcripcion en streaming con ventanas dinamicas"
     )
-    parser.add_argument("--modelo", default="large", help="Modelo Whisper (por defecto: 'large')")
-    parser.add_argument("--ventana", type=float, default=5.0, help="Segundos por ventana (por defecto: 5.0)")
+    parser.add_argument("--modelo", default="large", help="Modelo Whisper (por defecto: 'large', o 'turbo' para mayor velocidad)")
+    parser.add_argument("--ventana", type=float, default=6.0, help="Segundos objetivo por ventana (por defecto: 6.0)")
+    parser.add_argument("--min-ventana", type=float, default=4.0, help="Segundos minimos antes de cortar en pausa (por defecto: 4.0)")
+    parser.add_argument("--max-ventana", type=float, default=10.0, help="Segundos maximos de habla continua (por defecto: 10.0)")
     parser.add_argument("--idioma", default="es", help="Idioma (por defecto: 'es')")
     args = parser.parse_args()
 
@@ -100,7 +103,7 @@ def main():
     print("Cargando modelo...")
     print("=" * 70)
 
-    # crear adaptador y cargar el modelo 
+    # crear adaptador y cargar el modelo
     adaptadorWhisper = WhisperAdaptador(
         nombreModelo=args.modelo,
         idioma=args.idioma,
@@ -109,7 +112,11 @@ def main():
 
     # instanciar los filtros de la tuberia
     filtroObtenerAudio = ObtenerAudio()
-    filtroPrepararAudio = PrepararAudio(duracionVentanaSegundos=args.ventana)
+    filtroPrepararAudio = PrepararAudio(
+        duracionVentanaSegundos=args.ventana,
+        duracionMinimaSegundos=args.min_ventana,
+        duracionMaximaSegundos=args.max_ventana,
+    )
     filtroTranscribir = TranscribirAudio(transcriptor=adaptadorWhisper)
 
     # abrimos el microfono
@@ -117,7 +124,12 @@ def main():
     transporte.abrir()
     filtroObtenerAudio.process(transporte)
 
-    print(f"\n[OK] Escuchando microfono en vivo (ventanas de {args.ventana}s).")
+    print(
+        f"\n[OK] Escuchando microfono en vivo "
+        f"(ventana dinamica: min={filtroPrepararAudio.duracionMinima:.1f}s, "
+        f"objetivo={filtroPrepararAudio.duracionVentana:.1f}s, "
+        f"max={filtroPrepararAudio.duracionMaxima:.1f}s)."
+    )
     print("Habla frente al microfono. Presiona Ctrl + C para detener.\n")
 
     bloque = 0
@@ -141,11 +153,14 @@ def main():
             print(
                 f"--- Bloque #{bloque} ({horaActual}) | "
                 f"Audio: {audioPreparado.duracionAudio:.1f}s | "
+                f"RMS: {audioPreparado.energiaRms:.4f} | "
                 f"Inferencia: {tiempoInferencia:.2f}s ---"
             )
 
-            if not segmentos:
-                print("  (Sin voz detectada en esta ventana)")
+            if audioPreparado.esSilencio:
+                print("  (Silencio detectado por VAD - inferencia omitida)")
+            elif not segmentos:
+                print("  (Ruido ambiental descartado por Whisper - sin voz inteligible)")
             else:
                 for seg in segmentos:
                     print(f"  [{seg.marcaHorariaTexto}] | Texto: {seg.texto}")

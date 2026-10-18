@@ -1,5 +1,9 @@
+import inspect
 import os
+import re
 import threading
+import unicodedata
+import warnings
 from datetime import datetime
 import numpy as np
 
@@ -9,7 +13,9 @@ from entidades.AudioPreparado import AudioPreparado
 from entidades.SegmentoTranscripcion import SegmentoTranscripcion
 from entidades.SystemInfo import SystemInfo, NivelError
 
-# Ruta por defecto dentro de la carpeta del proyecto: <raiz_proyecto>/modelos_whisper
+# Silenciar advertencias de Triton en Windows cuando se usan funciones de timing de Whisper
+warnings.filterwarnings("ignore", message=".*Failed to launch Triton kernels.*")
+
 RUTA_PROYECTO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUTA_MODELOS_PROYECTO = os.path.join(RUTA_PROYECTO, "modelos_whisper")
 
@@ -17,6 +23,30 @@ RUTA_MODELOS_PROYECTO = os.path.join(RUTA_PROYECTO, "modelos_whisper")
 class WhisperAdaptador(ITranscriptorAudio):
     MODELO_POR_DEFECTO = "large"
     IDIOMA_POR_DEFECTO = "es"
+    MAX_CARACTERES_CONTEXTO = 180
+    UMBRAL_NO_VOZ_POR_DEFECTO = 0.60
+    UMBRAL_LOGPROB_POR_DEFECTO = -1.0
+    UMBRAL_COMPRESION_POR_DEFECTO = 2.4
+
+    # Marcas de agua de subtitulos de entrenamiento (100% alucinaciones, nunca dichas en consulta).
+    FRASES_MARCA_AGUA_SUBTITULOS = {
+        "subtitulos realizados por la comunidad de amara org",
+        "subtitulos por la comunidad de amara org",
+        "subtitulos en espanol de amara org",
+        "subtitulado por la comunidad de amara org",
+        "suscribete al canal",
+        "gracias por ver el video",
+        "nos vemos en el proximo video",
+    }
+
+    # Palabras reales que Whisper a veces inventa en silencio absoluto;
+    # SOLO se descartan si no_speech_prob es muy alto y la confianza acustica es muy baja.
+    PALABRAS_ALUCINACION_EN_SILENCIO = {
+        "gracias",
+        "muchas gracias",
+        "muchisimas gracias",
+        "y",
+    }
 
     __modelosCache = {}
     __bloqueoCache = threading.Lock()
@@ -27,7 +57,10 @@ class WhisperAdaptador(ITranscriptorAudio):
                  rutaDescargaModelo: str = None,
                  registroBitacora: IRegistroBitacora = None,
                  modeloInyectado=None,
-                 precargar: bool = False):
+                 precargar: bool = False,
+                 usarContextoPrevio: bool = False,
+                 marcasPorPalabra: bool = False,
+                 umbralNoVoz: float = UMBRAL_NO_VOZ_POR_DEFECTO):
         self.__nombreModelo = (
             nombreModelo or os.getenv("WHISPER_MODEL", self.MODELO_POR_DEFECTO)
         ).strip()
@@ -41,6 +74,10 @@ class WhisperAdaptador(ITranscriptorAudio):
         self.__registroBitacora = registroBitacora
         self.__modelo = modeloInyectado
         self.__usarFp16 = False
+        self.__usarContextoPrevio = bool(usarContextoPrevio)
+        self.__marcasPorPalabra = bool(marcasPorPalabra)
+        self.__umbralNoVoz = float(umbralNoVoz)
+        self.__contextoPorBox: dict = {}
 
         if precargar and self.__modelo is None:
             self.cargarModelo()
@@ -57,6 +94,13 @@ class WhisperAdaptador(ITranscriptorAudio):
     def rutaDescarga(self) -> str:
         return self.__rutaDescarga
 
+    def limpiarContexto(self, nBox: int = None):
+        """Reinicia el contexto textual acumulado de un box o de todos los boxes."""
+        if nBox is None:
+            self.__contextoPorBox.clear()
+        else:
+            self.__contextoPorBox.pop(nBox, None)
+
     def cargarModelo(self) -> bool:
         # Carga el modelo en memoria/VRAM
         return self.__obtenerModelo() is not None
@@ -67,16 +111,20 @@ class WhisperAdaptador(ITranscriptorAudio):
             return []
 
         if isinstance(audio, AudioPreparado):
-            if not audio.hayAudio:
+            if not audio.hayAudio or audio.esSilencio:
                 return []
             arregloAudio = audio.audio
             nBox = audio.nBox
             tiempoBase = audio.tiempoInicio
             fechaBase = audio.fechaInicio
+            energiaRms = audio.energiaRms
         elif isinstance(audio, np.ndarray):
             if audio.size == 0:
                 return []
             arregloAudio = audio.astype(np.float32, copy=False)
+            energiaRms = float(np.sqrt(np.mean(np.square(arregloAudio, dtype=np.float64))))
+            if energiaRms < AudioPreparado.UMBRAL_SILENCIO_RMS_POR_DEFECTO:
+                return []
             nBox = None
             tiempoBase = 0.0
             fechaBase = datetime.now()
@@ -91,16 +139,19 @@ class WhisperAdaptador(ITranscriptorAudio):
         if modelo is None:
             return []
 
+        claveBox = nBox if nBox is not None else "default"
+        promptPrevio = self.__contextoPorBox.get(claveBox) if self.__usarContextoPrevio else None
+
         try:
             import torch
+            opcionesTranscripcion = self.__construirOpcionesTranscribe(
+                modelo=modelo,
+                promptPrevio=promptPrevio,
+            )
             with torch.inference_mode():
                 resultado = modelo.transcribe(
                     arregloAudio,
-                    language=self.__idioma,
-                    task="transcribe",
-                    fp16=self.__usarFp16,
-                    verbose=None,
-                    condition_on_previous_text=False,
+                    **opcionesTranscripcion,
                 )
         except Exception as error:
             self.__registrar(
@@ -116,8 +167,24 @@ class WhisperAdaptador(ITranscriptorAudio):
             texto = (seg.get("text") or "").strip()
             if not texto:
                 continue
+
+            probNoVoz = float(seg.get("no_speech_prob", 0.0) or 0.0)
+            avgLogProb = float(seg.get("avg_logprob", 0.0) or 0.0)
+            ratioCompresion = float(seg.get("compression_ratio", 1.0) or 1.0)
+
+            if self.__esSegmentoAlucinadoOSilencio(
+                texto=texto,
+                probNoVoz=probNoVoz,
+                avgLogProb=avgLogProb,
+                ratioCompresion=ratioCompresion,
+                energiaRms=energiaRms,
+            ):
+                continue
+
             inicio = float(seg.get("start", 0.0))
             fin = float(seg.get("end", inicio))
+            palabrasRaw = seg.get("words") or []
+
             segmentos.append(
                 SegmentoTranscripcion(
                     texto=texto,
@@ -126,12 +193,21 @@ class WhisperAdaptador(ITranscriptorAudio):
                     nBox=nBox,
                     tiempoBaseMonotono=tiempoBase,
                     fechaBase=fechaBase,
+                    palabras=palabrasRaw,
+                    probabilidadNoVoz=probNoVoz,
+                    logProbPromedio=avgLogProb,
                 )
             )
 
-        if not segmentos:
+        if not segmentos and not segmentosRaw:
             textoGlobal = (resultado.get("text") or "").strip()
-            if textoGlobal:
+            if textoGlobal and not self.__esSegmentoAlucinadoOSilencio(
+                texto=textoGlobal,
+                probNoVoz=0.0,
+                avgLogProb=0.0,
+                ratioCompresion=1.0,
+                energiaRms=energiaRms,
+            ):
                 duracion = float(len(arregloAudio)) / float(AudioPreparado.MUESTREO_WHISPER)
                 segmentos.append(
                     SegmentoTranscripcion(
@@ -144,7 +220,101 @@ class WhisperAdaptador(ITranscriptorAudio):
                     )
                 )
 
+        if segmentos and self.__usarContextoPrevio:
+            textoBloque = " ".join(s.texto for s in segmentos).strip()
+            self.__actualizarContextoBox(claveBox, textoBloque)
+
         return segmentos
+
+    def __construirOpcionesTranscribe(self, modelo, promptPrevio: str) -> dict:
+        """Arma los argumentos de modelo.transcribe compatibles con el modelo inyectado o real.
+        Se fija temperature=0.0 para evitar el bucle de 6 reintentos de Whisper ante risas
+        o ruido y se desactiva word_timestamps por defecto para no invocar Triton en Windows.
+        """
+        opcionesBase = {
+            "language": self.__idioma,
+            "task": "transcribe",
+            "fp16": self.__usarFp16,
+            "verbose": None,
+            "condition_on_previous_text": False,
+        }
+        opcionesExtendidas = {
+            "temperature": 0.0,
+            "initial_prompt": promptPrevio,
+            "word_timestamps": self.__marcasPorPalabra if self.__marcasPorPalabra else None,
+            "no_speech_threshold": self.__umbralNoVoz,
+            "logprob_threshold": self.UMBRAL_LOGPROB_POR_DEFECTO,
+            "compression_ratio_threshold": self.UMBRAL_COMPRESION_POR_DEFECTO,
+        }
+        try:
+            firma = inspect.signature(modelo.transcribe)
+            aceptaKwargs = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in firma.parameters.values()
+            )
+            for clave, valor in opcionesExtendidas.items():
+                if valor is not None and (aceptaKwargs or clave in firma.parameters):
+                    opcionesBase[clave] = valor
+        except (TypeError, ValueError):
+            opcionesBase.update({k: v for k, v in opcionesExtendidas.items() if v is not None})
+        return opcionesBase
+
+    def __esSegmentoAlucinadoOSilencio(self, texto: str,
+                                       probNoVoz: float,
+                                       avgLogProb: float,
+                                       ratioCompresion: float,
+                                       energiaRms: float) -> bool:
+        """Detecta y filtra alucinaciones de Whisper sin bloquear palabras reales dichas en consulta."""
+        textoNormalizado = self.__normalizarTexto(texto)
+        if not textoNormalizado:
+            return True
+
+        # 1. Marcas de agua de subtitulos de YouTube/Amara (nunca son voz real en un box clinico)
+        if textoNormalizado in self.FRASES_MARCA_AGUA_SUBTITULOS:
+            return True
+
+        # 2. Si Whisper reporta alta probabilidad de no-voz y muy baja confianza acustica
+        if probNoVoz >= self.__umbralNoVoz and avgLogProb < -0.60:
+            return True
+
+        # 3. Repeticiones ciclicas extremas tipicas de alucinacion del decodificador
+        if ratioCompresion > 2.8:
+            return True
+
+        # 4. Palabras como "gracias" o "muchas gracias": SI alguien las dice de verdad,
+        # se conservan siempre. SOLO se descartan cuando Whisper indica alta probabilidad
+        # de silencio (probNoVoz >= 0.70) o confianza acustica muy negativa con energia casi nula.
+        if textoNormalizado in self.PALABRAS_ALUCINACION_EN_SILENCIO:
+            esAlucinacionEnSilencio = (
+                probNoVoz >= 0.70
+                or (probNoVoz >= 0.45 and avgLogProb < -0.80)
+                or (energiaRms < AudioPreparado.UMBRAL_SILENCIO_RMS_POR_DEFECTO * 1.4 and avgLogProb < -0.70)
+            )
+            if esAlucinacionEnSilencio:
+                return True
+
+        return False
+
+    def __actualizarContextoBox(self, claveBox, nuevoTexto: str):
+        if not nuevoTexto:
+            return
+        previo = self.__contextoPorBox.get(claveBox, "")
+        combinado = f"{previo} {nuevoTexto}".strip() if previo else nuevoTexto
+        if len(combinado) > self.MAX_CARACTERES_CONTEXTO:
+            combinado = combinado[-self.MAX_CARACTERES_CONTEXTO:]
+            espacio = combinado.find(" ")
+            if 0 < espacio < 30:
+                combinado = combinado[espacio + 1:]
+        self.__contextoPorBox[claveBox] = combinado
+
+    @staticmethod
+    def __normalizarTexto(texto: str) -> str:
+        sinAcentos = "".join(
+            c for c in unicodedata.normalize("NFD", texto.lower())
+            if unicodedata.category(c) != "Mn"
+        )
+        limpio = re.sub(r"[^a-z0-9\s]", " ", sinAcentos)
+        return re.sub(r"\s+", " ", limpio).strip()
 
     def __obtenerModelo(self):
         if self.__modelo is not None:
@@ -154,14 +324,22 @@ class WhisperAdaptador(ITranscriptorAudio):
             os.makedirs(self.__rutaDescarga, exist_ok=True)
             dispositivo = self.__resolverDispositivo()
             self.__usarFp16 = (dispositivo == "cuda")
-
             claveCache = (self.__nombreModelo, dispositivo, self.__rutaDescarga)
+
             if claveCache in self.__modelosCache:
                 self.__modelo = self.__modelosCache[claveCache]
                 return self.__modelo
 
             try:
+                import torch
                 import whisper
+
+                # Habilitar aceleracion TF32 y cuDNN benchmark en GPUs NVIDIA Ampere (ej. RTX 3050)
+                if dispositivo == "cuda":
+                    torch.backends.cuda.matmul.allow_tf32 = True
+                    torch.backends.cudnn.allow_tf32 = True
+                    torch.backends.cudnn.benchmark = True
+
                 self.__modelo = whisper.load_model(
                     self.__nombreModelo,
                     device=dispositivo,
