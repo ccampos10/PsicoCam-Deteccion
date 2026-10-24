@@ -1,6 +1,6 @@
 import multiprocessing as mp
 
-from pipeline import Pipeline
+from src.Dominio.pipeline import Pipeline
 
 class GestorProcesos():
     def __init__(self):

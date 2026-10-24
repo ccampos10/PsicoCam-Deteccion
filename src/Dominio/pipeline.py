@@ -1,13 +1,13 @@
 
 # Remplazar por los scripts en donde se implementa cada filtro
-from Filtros.filtro import Filtro as IniTransmision
-from Filtros.filtro import Filtro as ObtenerAudio
-from Filtros.filtro import Filtro as Diarizacion
-from Filtros.filtro import Filtro as Transcripcion
-from Filtros.filtro import Filtro as ParametrosAcusticos
-from Filtros.filtro import Filtro as DiarizacionYTranscripcion
-from Filtros.filtro import Filtro as Llama
-from Filtros.filtro import Filtro as Clasificacion
+from src.Dominio.Filtros.filtro import Filtro as IniTransmision
+from src.Dominio.Filtros.filtro import Filtro as ObtenerAudio
+from src.Dominio.Filtros.filtro import Filtro as Diarizacion
+from src.Dominio.Filtros.filtro import Filtro as Transcripcion
+from src.Dominio.Filtros.filtro import Filtro as ParametrosAcusticos
+from src.Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
+from src.Dominio.Filtros.filtro import Filtro as Llama
+from src.Dominio.Filtros.filtro import Filtro as Clasificacion
 # Remplazar por el adaptador de correo
 from src.Interfaces.INotificacion import INotificacion
 

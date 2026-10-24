@@ -1,4 +1,5 @@
 import requests
+import os
 from bs4 import BeautifulSoup
 import time
 from datetime import datetime, timedelta
@@ -10,22 +11,28 @@ from cryptography.hazmat.primitives import serialization
 
 from src.Interfaces.IHorarioClinico import IHorarioClinico
 from src.entidades.SesionClinica import SesionClinica
+from src.Dominio.debug import Debug
 
 class ScrapingSMILE(IHorarioClinico):
-    def __init__(self, user: str, password: str, urlBase: str, rutaClavePrivada: str = None, proxy: bool = False, prints: bool = False):
-        self.__proxy = proxy
-        self.__user = user
-        self.__password = password
+    def __init__(self, user: str = None, password: str = None, urlBase: str = None, rutaClavePrivada: str = None, proxy: bool = False):
+        self.__proxy = proxy or os.getenv("SMILE_USE_PROXY", "false").lower() == "true"
+        self.__user = user or os.getenv("SMILE_USER")
+        self.__password = password or os.getenv("SMILE_PASSWORD")
         self.__cookie = ""
-        self.__urlBase = urlBase
-        self.__pruebas = prints
+        self.__urlBase = urlBase or os.getenv("SMILE_URL_BASE")
 
         if self.__proxy:
             try:
-                self.__rutaClavePrivada = rutaClavePrivada
+                if not os.getenv("SMILE_CLAVE_PRIVADA"):
+                    msg = "No se encontro la ruta de la clave privada"
+                    Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+                    raise Exception(msg)
+                self.__rutaClavePrivada = rutaClavePrivada or os.getenv("SMILE_CLAVE_PRIVADA")
                 self.__cargarClavePrivada()
             except:
-                raise Exception("No se definio la ruta de la clave privada para el proxy")
+                msg = "No se definio la ruta de la clave privada para el proxy"
+                Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+                raise Exception(msg)
 
     def __cargarClavePrivada(self):
         try:
@@ -35,7 +42,9 @@ class ScrapingSMILE(IHorarioClinico):
                     password=None
                 )
         except:
-            raise Exception("No se pudo cargar la clave privada")
+            msg = "No se pudo cargar la clave privada"
+            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            raise Exception(msg)
 
     def __consulta(self, metodo: str, url: str, headers: dict = None, data: str = None, toLogin: bool = False, segundaIteracion: bool = False):
 
@@ -89,26 +98,28 @@ class ScrapingSMILE(IHorarioClinico):
             headers_b["X-Body-SHA256"] = body_hash
             headers_b["X-Signature"] = signature_b64
 
-        self.print("\n===================================================")
-        self.print(f"Url {self.__urlBase + url}")
-        self.print(f"metodo {metodo}")
-        self.print(f"data {data}")
-        self.print("===================================================\n")
+        Debug.info("ScrapingSMILE",f"""{"="*51}
+                Url {self.__urlBase + url}
+                metodo {metodo}
+                data {data}
+                {"="*51}""")
 
         res = requests.request(method=metodo, url=self.__urlBase + url, headers=headers_b, data=data, allow_redirects=False)
 
         if res.status_code == 307 and not segundaIteracion and not toLogin:
-            self.print("Segundo intento...")
+            Debug.info("ScrapingSMILE", "Segundo intento...", Debug.warning())
             self.__cookie = ""
             res = self.__consulta(metodo, url, headers, data, False, True)
         elif res.status_code == 307:
             # esto se ejecuta en un self.__consulta anidado en otro self.__consulta
-            raise Exception("Las credenciales son rechasadas")
+            msg = "Las credenciales son rechazadas"
+            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            raise Exception(msg)
 
         return res
 
     def __obtenerCookie(self):
-        self.print("Realizando login...")
+        Debug.info("ScrapingSMILE", "Realizando login...")
         res = self.__consulta(
             "POST",
             "/providencia/usmile/index.php/autentificacion/login",
@@ -117,30 +128,36 @@ class ScrapingSMILE(IHorarioClinico):
         )
 
         if res.status_code == 303:
-            self.print("Login correcto")
+            Debug.info("ScrapingSMILE", "Login correcto", Debug.success())
             try:
                 name, value = res.cookies.items()[0]
                 self.__cookie = f"{name}={value}"
             except:
-                raise Exception("Ocurrio un error inesperado durante el login")
+                msg = "Ocurrio un error inesperado durante el login"
+                Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+                raise Exception(msg)
         else:
-            raise Exception("Login de Smile incorrecto")
+            msg = "Login de Smile incorrecto"
+            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            raise Exception(msg)
 
     def __obtenerMail(self, nombreDocente: str):
         return nombreDocente.replace(' ', '.') + "@gmail.com"
 
-    def obtenerHorarioDiario(self, segundoIntento: bool = False):
+    def obtenerHorarioDiario(self, segundoIntento: bool = False) -> list[SesionClinica]:
         # res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "clinica": 1, "fecha1": "2026-10-19", "fecha2": "2026-10-19", "codigomedico": 0})
         fechaActual = f"{time.localtime().tm_year}-{time.localtime().tm_mon}-{time.localtime().tm_mday}"
         res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "fecha1": fechaActual, "fecha2": fechaActual, "codigomedico": 0})
 
         if res.status_code != 200 and not segundoIntento:
-            self.print("Realizando segundo intento...")
+            Debug.info("ScrapingSMILE", "Realizando segundo intento...", Debug.warning())
             self.__cookie = ""
             res = self.obtenerHorarioDiario(True)
             return res
         elif res.status_code != 200:
-            raise Exception("Ocurrio un error inesperado durante la consulta a SMILE")
+            msg = "Ocurrio un error inesperado durante la consulta a SMILE"
+            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            raise Exception(msg)
 
 
         agenda = []
@@ -159,8 +176,7 @@ class ScrapingSMILE(IHorarioClinico):
                 try:
                     nBox = int((list_td[6].find(string=True, recursive=False).strip())[-2:].strip())
                 except:
-                    self.print(f"No se pudo obtener el numero de box de: {list_td[6].find(string=True, recursive=False).strip()}")
-                    self.print("Se configuro el numero de box como: -1")
+                    Debug.info("ScrapingSMILE", f"No se pudo obtener el numero de box de: {list_td[6].find(string=True, recursive=False).strip()}\n\tSe configuro el numero de box como: -1",Debug.warning())
                     nBox = -1
 
                 supervisor = self.__obtenerMail(list_td[6].select_one(".docente").get("value"))
@@ -170,24 +186,22 @@ class ScrapingSMILE(IHorarioClinico):
                 sesion = SesionClinica(tiempoSesion, tiempoSesion+duracion, nBox, supervisor, nCita)
                 agenda.append(sesion)
 
-                # self.print(f"Fecha: {list_td[0].get_text(strip=True)}")
-                # self.print(f"Hora: {list_td[1].get_text(strip=True)}")
-                # self.print(f"Duracion: {list_td[2].get_text(strip=True)}")
-                # self.print(f"Documento: {list_td[3].get_text(strip=True)}")
-                # self.print(f"Paciente: {list_td[4].get_text(strip=True)}")
-                # self.print(f"Alumno: {list_td[5].get_text(strip=True)}")
-                # self.print(f"Box: {list_td[6].find(string=True, recursive=False).strip()}")
-                # self.print(f"Docente: {list_td[6].select_one(".docente").get("value")}")
-                # self.print("")
+                # Debug.print(f"Fecha: {list_td[0].get_text(strip=True)}")
+                # Debug.print(f"Hora: {list_td[1].get_text(strip=True)}")
+                # Debug.print(f"Duracion: {list_td[2].get_text(strip=True)}")
+                # Debug.print(f"Documento: {list_td[3].get_text(strip=True)}")
+                # Debug.print(f"Paciente: {list_td[4].get_text(strip=True)}")
+                # Debug.print(f"Alumno: {list_td[5].get_text(strip=True)}")
+                # Debug.print(f"Box: {list_td[6].find(string=True, recursive=False).strip()}")
+                # Debug.print(f"Docente: {list_td[6].select_one(".docente").get("value")}")
+                # Debug.print("")
             agenda.sort(key=lambda x: x.horaInicio.time())
             return agenda
         except:
-            raise Exception("Ocurrio un error inesperado al inentar leer los datos")
+            msg = "Ocurrio un error inesperado al inentar leer los datos"
+            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            raise Exception(msg)
 
     def confirmarSesion(self, sesion):
         agenda = self.obtenerHorarioDiario()
         return sesion in agenda
-
-    def print(self, mess):
-        if self.__pruebas:
-            print(mess)
