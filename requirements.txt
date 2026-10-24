@@ -7,3 +7,4 @@ pymongo==4.10.1
 torch==2.5.1+cu124
 openai-whisper
 sounddevice
+librosa==1.0.0
