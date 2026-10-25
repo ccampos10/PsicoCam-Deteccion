@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Iterator
 
-from entidades.TramaAudiovisual import TramaAudiovisual
+from src.entidades.TramaAudiovisual import TramaAudiovisual
 
 
 class ErrorTransporte(Exception):

@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from entidades.TramaAudiovisual import TramaAudiovisual
+from src.entidades.TramaAudiovisual import TramaAudiovisual
 
 
 class IConsumidorAudiovisual(ABC):

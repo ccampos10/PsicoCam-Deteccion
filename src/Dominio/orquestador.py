@@ -2,11 +2,14 @@ import time
 from datetime import datetime
 from src.entidades.SesionClinica import SesionClinica
 from src.Dominio.debug import Debug
+from src.entidades.SystemInfo import SystemInfo, NivelError
 
 from src.Adaptadores.scrapingSMILE import ScrapingSMILE
 from src.Adaptadores.MockHorarioClinico import MockHorarioClinico
 from src.Adaptadores.HorarioOpMongo import HorarioOpMongo
+from src.Adaptadores.BitacoraMongo import BitacoraMongo
 from src.Dominio.gestorProcesos import GestorProcesos
+from src.Dominio.startMediaMTX import MediaMTX
 
 class Orquestador:
     def __init__(self, boxs_controlados: list):
@@ -17,16 +20,30 @@ class Orquestador:
         self.__sesiones_activas: list[SesionClinica] = []
 
         
+        self.__bitacora = BitacoraMongo()
         # self.__adaptador_clinico = ScrapingSMILE()
         self.__adaptador_clinico = MockHorarioClinico()
         self.__adaptador_operativo = HorarioOpMongo()
-        self.__gestorProcesos = GestorProcesos()
+        self.__gestorProcesos = GestorProcesos(registroBitacora=self.__bitacora)
+
+        self.__mediamtx = MediaMTX()
+        try:
+            self.__mediamtx.iniciarMediaMTX()
+        except Exception as e:
+            self.__bitacora.registrar(e)
+            Debug.info("Orquestador", e.descripcion, Debug.error())
+            exit()
 
     def iniciarProceso(self, nBox: int, supervisor: str):
         Debug.info("Orquestador", f"Iniciando proceso para el BOX {nBox}")
+        try: 
+            self.__gestorProcesos.iniciar_proceso(nBox, supervisor)
+        except Exception as e:
+            pass
 
     def detenerProceso(self, nBox: int):
         Debug.info("Orquestador", f"Deteniendo proceso para el BOX {nBox}")
+        self.__gestorProcesos.detener_proceso(nBox)
 
     def __actualizar_programacion(self, horarios: list[SesionClinica] = None) -> list:
         if horarios is None:
@@ -52,41 +69,53 @@ class Orquestador:
     def __encender_todos_los_boxes(self):
         Debug.info("Orquestador", "Encendiendo todos los boxes...",Debug.warning())
         Debug.info("Orquestador", "Hay que modificar la logica de encender todos los boxes. Recordatorio!!!", Debug.error())
-        for sesion in list(self.__sesiones_activas):
-             self.detenerProceso(sesion.nBox)
+        self.__gestorProcesos.detener_todos()
         self.__sesiones_activas.clear()
 
         for box in self.__boxs_controlados:
-            self.iniciarProceso(box)
+            self.iniciarProceso(box, "emergencia")
             sesion_emergencia = SesionClinica(datetime.now(), self.__fin_operaciones, box, "emergencia")
             self.__sesiones_activas.append(sesion_emergencia)
         
         self.__cola_programada = []
+
+    def parar(self):
+        self.__gestorProcesos.detener_todos()
+        self.__mediamtx.detener()
 
     def ejecutar(self):
         try:
             self.__inicio_operaciones, self.__fin_operaciones = self.__adaptador_operativo.obtenerHorario()
             Debug.info("Orquestador", f"Operaciones definidas desde {self.__inicio_operaciones} hasta {self.__fin_operaciones}")
         except Exception as e:
+            msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+            self.__bitacora.registrar(msg)
             Debug.info("Orquestador", str(e), Debug.error())
             Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
-            self.__inicio_operaciones = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+            self.__inicio_operaciones = datetime.now().replace(hour=1, minute=0, second=0, microsecond=0)
             self.__fin_operaciones = datetime.now().replace(hour=22, minute=0, second=0, microsecond=0)
 
         # Obtener Horario de las sesiones
         try:
             self.__actualizar_programacion()
-        except:
+        except Exception as e:
+            msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+            self.__bitacora.registrar(msg)
             self.__encender_todos_los_boxes()
 
         while True:
             ahora = datetime.now()
 
+            # Esperar hasta iniciar operacion
+            if ahora < self.__inicio_operaciones:
+                tiempo_para_inicio = (self.__inicio_operaciones - ahora).total_seconds()
+                if tiempo_para_inicio > 0:
+                    time.sleep(tiempo_para_inicio)
+
             # Finalizacion del horario de operacion
             if ahora >= self.__fin_operaciones:
                 Debug.info("Orquestador", "Fin de operaciones. Deteniendo procesos activos...")
-                for sesion in self.__sesiones_activas:
-                    self.detenerProceso(sesion.nBox)
+                self.__gestorProcesos.detener_todos()
                 self.__sesiones_activas.clear()
                 self.__cola_programada.clear()
 
@@ -94,9 +123,11 @@ class Orquestador:
                     self.__inicio_operaciones, self.__fin_operaciones = self.__adaptador_operativo.obtenerHorario()
                     Debug.info("Orquestador", f"Operaciones definidas desde {self.__inicio_operaciones} hasta {self.__fin_operaciones}")
                 except Exception as e:
+                    msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+                    self.__bitacora.registrar(msg)
                     Debug.info("Orquestador", str(e), Debug.error())
                     Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
-                    self.__inicio_operaciones = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+                    self.__inicio_operaciones = datetime.now().replace(hour=1, minute=0, second=0, microsecond=0)
                     self.__fin_operaciones = datetime.now().replace(hour=22, minute=0, second=0, microsecond=0)
                 
                 tiempo_para_inicio = (self.__inicio_operaciones - datetime.now()).total_seconds()
@@ -107,7 +138,9 @@ class Orquestador:
                 Debug.info("Orquestador", "Iniciando nuevo dia de operaciones...")
                 try:
                     self.__actualizar_programacion()
-                except:
+                except Exception as e:
+                    msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+                    self.__bitacora.registrar(msg)
                     self.__encender_todos_los_boxes()
 
             # Detener sesiones que ya terminaro
@@ -126,7 +159,9 @@ class Orquestador:
                         sesion_programada for sesion_programada in sesiones_proximas
                         if self.__adaptador_clinico.confirmarSesion(sesion_programada)
                     ]
-                except:
+                except Exception as e:
+                    msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+                    self.__bitacora.registrar(msg)
                     self.__encender_todos_los_boxes()
                     continue
 
@@ -140,7 +175,9 @@ class Orquestador:
 
                 try:
                     self.__actualizar_programacion()
-                except:
+                except Exception as e:
+                    msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+                    self.__bitacora.registrar(msg)
                     self.__encender_todos_los_boxes()
                 
                 continue

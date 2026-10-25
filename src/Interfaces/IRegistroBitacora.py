@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from entidades.SystemInfo import SystemInfo
+from src.entidades.SystemInfo import SystemInfo
 
 class IRegistroBitacora(ABC):
     @abstractmethod

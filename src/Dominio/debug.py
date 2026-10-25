@@ -34,7 +34,7 @@ class Debug:
     def print(mensaje: any, level: str = None, onlyOnVerbose: bool = True):
         if not Debug.isVerbose() and onlyOnVerbose:
             return
-        print("\033[1m", level, mensaje,"\033[0m",sep='')
+        print("\033[1m", level or '', mensaje,"\033[0m",sep='')
 
     @staticmethod
     def head(content: str, largo: int = None, onlyOnVerbose: bool = True):

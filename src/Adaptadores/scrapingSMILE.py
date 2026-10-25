@@ -25,13 +25,13 @@ class ScrapingSMILE(IHorarioClinico):
             try:
                 if not os.getenv("SMILE_CLAVE_PRIVADA"):
                     msg = "No se encontro la ruta de la clave privada"
-                    Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+                    Debug.info("ScrapingSMILE", msg, Debug.error())
                     raise Exception(msg)
                 self.__rutaClavePrivada = rutaClavePrivada or os.getenv("SMILE_CLAVE_PRIVADA")
                 self.__cargarClavePrivada()
             except:
                 msg = "No se definio la ruta de la clave privada para el proxy"
-                Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+                Debug.info("ScrapingSMILE", msg, Debug.error())
                 raise Exception(msg)
 
     def __cargarClavePrivada(self):
@@ -43,7 +43,7 @@ class ScrapingSMILE(IHorarioClinico):
                 )
         except:
             msg = "No se pudo cargar la clave privada"
-            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
 
     def __consulta(self, metodo: str, url: str, headers: dict = None, data: str = None, toLogin: bool = False, segundaIteracion: bool = False):
@@ -113,7 +113,7 @@ class ScrapingSMILE(IHorarioClinico):
         elif res.status_code == 307:
             # esto se ejecuta en un self.__consulta anidado en otro self.__consulta
             msg = "Las credenciales son rechazadas"
-            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
 
         return res
@@ -134,11 +134,11 @@ class ScrapingSMILE(IHorarioClinico):
                 self.__cookie = f"{name}={value}"
             except:
                 msg = "Ocurrio un error inesperado durante el login"
-                Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+                Debug.info("ScrapingSMILE", msg, Debug.error())
                 raise Exception(msg)
         else:
             msg = "Login de Smile incorrecto"
-            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
 
     def __obtenerMail(self, nombreDocente: str):
@@ -156,7 +156,7 @@ class ScrapingSMILE(IHorarioClinico):
             return res
         elif res.status_code != 200:
             msg = "Ocurrio un error inesperado durante la consulta a SMILE"
-            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
 
 
@@ -199,7 +199,7 @@ class ScrapingSMILE(IHorarioClinico):
             return agenda
         except:
             msg = "Ocurrio un error inesperado al inentar leer los datos"
-            Debug.info("ScrapingSMILE", msg, Debug.error(), onlyOnVerbose=False)
+            Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
 
     def confirmarSesion(self, sesion):

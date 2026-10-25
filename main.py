@@ -1,3 +1,4 @@
+import atexit
 from dotenv import load_dotenv
 from src.Dominio.orquestador import Orquestador
 
@@ -12,8 +13,8 @@ def main():
     load_dotenv()
     validarDotEnv()
     orq = Orquestador(BOXS_CONTROLADOS)
+    atexit.register(orq.parar)
     orq.ejecutar()
-
 
 if __name__ == "__main__":
     main()

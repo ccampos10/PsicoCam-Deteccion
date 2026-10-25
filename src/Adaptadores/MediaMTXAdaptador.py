@@ -3,16 +3,17 @@ import socket
 import threading
 from datetime import datetime
 
-from Interfaces.IStreaming import IStreaming
-from Interfaces.ITransporteAudiovisual import ErrorTransporte
-from Interfaces.IRegistroBitacora import IRegistroBitacora
-from Interfaces.IConsumidorAudiovisual import IConsumidorAudiovisual
-from Adaptadores.Transporte.TransporteFFmpeg import TransporteFFmpeg
-from entidades.SystemInfo import SystemInfo, NivelError
-from entidades.TramaAudiovisual import TramaAudiovisual
-from entidades.ConfiguracionBoxMediaMTX import ProtocoloMediaMTX
-from entidades.EstadoConexionMediaMTX import EstadoBoxMediaMTX, EstadoConexion
-from entidades.OpcionesMediaMTX import OpcionesMediaMTX
+from src.Interfaces.IStreaming import IStreaming
+from src.Interfaces.ITransporteAudiovisual import ErrorTransporte
+from src.Interfaces.IRegistroBitacora import IRegistroBitacora
+from src.Interfaces.IConsumidorAudiovisual import IConsumidorAudiovisual
+from src.Adaptadores.Transporte.TransporteFFmpeg import TransporteFFmpeg
+from src.entidades.SystemInfo import SystemInfo, NivelError
+from src.entidades.TramaAudiovisual import TramaAudiovisual
+from src.entidades.ConfiguracionBoxMediaMTX import ProtocoloMediaMTX
+from src.entidades.EstadoConexionMediaMTX import EstadoBoxMediaMTX, EstadoConexion
+from src.entidades.OpcionesMediaMTX import OpcionesMediaMTX
+from src.Dominio.debug import Debug
 
 MAXIMO_ERRORES_CONSUMIDOR = 5
 
@@ -376,7 +377,14 @@ class MediaMTXAdaptador(IStreaming):
         if self.__registroBitacora is not None:
             try:
                 self.__registroBitacora.registrar(info)
-                return
             except Exception:
                 pass
-        print(f"[{info.nivel.value}] {descripcion}")
+        
+        nivel_debug = None
+        if nivel == NivelError.GRAVE:
+            nivel_debug = Debug.error()
+        elif nivel == NivelError.ADVERTENCIA:
+            nivel_debug = Debug.warning()
+        elif nivel == NivelError.INFORMACION:
+            nivel_debug = Debug.information()
+        Debug.info("MediaMTX", descripcion, nivel_debug)

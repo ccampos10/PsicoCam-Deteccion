@@ -1,4 +1,4 @@
-from Dominio.Filtros.filtro import Filtro
+from src.Dominio.Filtros.filtro import Filtro
 
 
 class ObtenerAudio(Filtro):
@@ -17,7 +17,7 @@ class ObtenerAudio(Filtro):
     """
 
     def __init__(self):
-        self.data = None
+        self.__data = None
 
     def process(self, data):
         """Separa el audio y guarda su streaming en ``data``.
@@ -37,5 +37,9 @@ class ObtenerAudio(Filtro):
         if tramas is None:
             return None
         # SCRUM-601: guardar la referencia al streaming de audio en data.
-        self.data = tramas
-        return self.data
+        self.__data = tramas
+        return self.__data
+
+    @property
+    def data(self):
+        return self.__data
