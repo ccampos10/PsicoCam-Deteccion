@@ -30,7 +30,7 @@ class SesionClinica:
 
     def __eq__(self, value):
         if not isinstance(value, SesionClinica):
-            raise NotImplemented
+            return NotImplemented
 
         return (
             self.__horaInicio == value.__horaInicio and
