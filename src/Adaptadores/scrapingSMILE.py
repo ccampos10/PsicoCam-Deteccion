@@ -104,8 +104,15 @@ class ScrapingSMILE(IHorarioClinico):
                 data {data}
                 {"="*51}""")
 
-        res = requests.request(method=metodo, url=self.__urlBase + url, headers=headers_b, data=data, allow_redirects=False)
+        try:
+            res = requests.request(method=metodo, url=self.__urlBase + url, headers=headers_b, data=data, allow_redirects=False, timeout=10)
+        except requests.exceptions.Timeout:
+            res = None
 
+        if not res:
+            msg = "El servidor no respondio a tiempo"
+            Debug.info("ScrapingSMILE", msg, Debug.error())
+            raise Exception(msg)
         if res.status_code == 307 and not segundaIteracion and not toLogin:
             Debug.info("ScrapingSMILE", "Segundo intento...", Debug.warning())
             self.__cookie = ""
@@ -168,6 +175,9 @@ class ScrapingSMILE(IHorarioClinico):
                 return agenda
             for tr in cuerpoTabla.select("tr"):
                 list_td = tr.select("td")
+                if len(list_td < 7):
+                    Debug.info("ScrapingSMILE", "La tabla tiene menos de 7 columnas, se omitió un registro.", Debug.warning())
+                    continue
 
                 tiempoSesion = datetime.strptime(f"{list_td[0].get_text(strip=True)} {list_td[1].get_text(strip=True)}", "%d/%m/%Y %H:%M")
                 duracion_hora = datetime.strptime(list_td[2].get_text(strip=True), "%H:%M")
