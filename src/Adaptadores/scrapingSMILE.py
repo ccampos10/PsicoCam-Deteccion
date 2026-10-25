@@ -146,7 +146,7 @@ class ScrapingSMILE(IHorarioClinico):
 
     def obtenerHorarioDiario(self, segundoIntento: bool = False) -> list[SesionClinica]:
         # res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "clinica": 1, "fecha1": "2026-10-19", "fecha2": "2026-10-19", "codigomedico": 0})
-        fechaActual = f"{time.localtime().tm_year}-{time.localtime().tm_mon}-{time.localtime().tm_mday}"
+        fechaActual = datetime.now().strftime("%Y-%m-%d")
         res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "fecha1": fechaActual, "fecha2": fechaActual, "codigomedico": 0})
 
         if res.status_code != 200 and not segundoIntento:
