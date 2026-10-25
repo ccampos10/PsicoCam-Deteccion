@@ -1,5 +1,7 @@
 import os
 
+from pymongo import MongoClient
+
 from Interfaces.IRegistroAlertas import IRegistroAlertas
 from entidades.Alerta import Alerta, NivelAlerta
 
@@ -13,51 +15,53 @@ MAPA_NIVEL_A_MONGO = {
     NivelAlerta.BAJO: "Verde",
 }
 
-URI_POR_DEFECTO = "mongodb://127.0.0.1:27017"
-BD_POR_DEFECTO = "psicocam"
-COLECCION_ALERTAS = "alertas"
-
 
 class AlertasMongo(IRegistroAlertas):
     """Adaptador MongoDB de IRegistroAlertas (SCRUM-589).
 
-    SCRUM-591: implementa ``registrar(alerta)`` de IRegistroAlertas.
-    SCRUM-592: se conecta al documento (coleccion) ``alertas``.
-    SCRUM-593: URI y base de datos configurables via .env
-        (MONGODB_URI, MONGODB_DATABASE).
+    Estandarizado según la convención de BitacoraMongo y HorarioOpMongo.
     """
 
-    def __init__(self, uri=None, nombre_bd=None, nombre_coleccion=COLECCION_ALERTAS,
-                 cliente=None):
-        self.__uri = uri or os.getenv("MONGODB_URI", URI_POR_DEFECTO)
-        self.__nombre_bd = nombre_bd or os.getenv("MONGODB_DATABASE", BD_POR_DEFECTO)
-        self.__nombre_coleccion = nombre_coleccion or COLECCION_ALERTAS
-        if cliente is not None:
-            self.__cliente = cliente
-        else:
-            from pymongo import MongoClient
-            self.__cliente = MongoClient(self.__uri, serverSelectionTimeoutMS=5000)
-        self.__coleccion = self.__cliente[self.__nombre_bd][self.__nombre_coleccion]
+    def __init__(self, cliente=None, uri=None, nombreBase=None, nombreColeccion=None):
+        self.__uri = uri or os.getenv("MONGODB_URI")
+        self.__nombreBase = nombreBase or os.getenv("MONGODB_DATABASE", "psicocam")
+        self.__nombreColeccion = nombreColeccion or os.getenv(
+            "MONGODB_ALERTAS_COLLECTION", "alertas"
+        )
+        self.__cliente = cliente or self.__crearCliente()
+        self.__coleccion = self.__cliente[self.__nombreBase][self.__nombreColeccion]
+
+    @property
+    def nombreBase(self):
+        return self.__nombreBase
 
     @property
     def nombre_bd(self):
-        return self.__nombre_bd
+        return self.__nombreBase
+
+    @property
+    def nombreColeccion(self):
+        return self.__nombreColeccion
 
     @property
     def nombre_coleccion(self):
-        return self.__nombre_coleccion
+        return self.__nombreColeccion
 
     def registrar(self, alerta: Alerta):
-        """Guarda la alerta en ``alertas`` con todos los datos del diagrama."""
+        """Guarda la alerta en la coleccion de alertas con el formato requerido."""
         documento = self.__documento_desde_alerta(alerta)
         resultado = self.__coleccion.insert_one(documento)
         return str(resultado.inserted_id)
 
+    # Cierra la conexion cuando el adaptador deja de utilizarse.
     def cerrar(self):
-        try:
+        if hasattr(self.__cliente, "close"):
             self.__cliente.close()
-        except Exception:
-            pass
+
+    def __crearCliente(self):
+        if not self.__uri:
+            raise ValueError("Falta configurar MONGODB_URI en el entorno.")
+        return MongoClient(self.__uri)
 
     @staticmethod
     def __documento_desde_alerta(alerta: Alerta) -> dict:

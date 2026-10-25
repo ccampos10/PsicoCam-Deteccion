@@ -1,4 +1,3 @@
-
 # Remplazar por los scripts en donde se implementa cada filtro
 from .Filtros.filtro import Filtro as IniTransmision
 from .Filtros.filtro import Filtro as ObtenerAudio
@@ -8,8 +7,7 @@ from .Filtros.filtro import Filtro as ParametrosAcusticos
 from .Filtros.filtro import Filtro as DiarizacionYTranscripcion
 from .Filtros.filtro import Filtro as Llama
 from .Filtros.filtro import Filtro as Clasificacion
-# Remplazar por el adaptador de correo
-from src.Interfaces.INotificacion import INotificacion
+from Interfaces.INotificacion import INotificacion
 
 class Pipeline:
     def __init__(self, nBox: int, supervisor: str, stop_event):
@@ -19,7 +17,7 @@ class Pipeline:
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
-        return self.__stop_event.is_set()
+        return not self.__stop_event.is_set()
 
     @staticmethod
     def init(nBox: int, supervisor: str, stop_event):
@@ -93,5 +91,3 @@ class Pipeline:
             if modeloClasificacion.data.existeAlerta:
                 correo = INotificacion()
                 correo.send(modeloClasificacion.data.alerta)
-
-
