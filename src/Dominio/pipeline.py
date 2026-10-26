@@ -1,17 +1,13 @@
-
 # Remplazar por los scripts en donde se implementa cada filtro
-from Dominio.Filtros.filtro import Filtro as IniTransmision
-from Dominio.Filtros.filtro import Filtro as ObtenerAudio
-from Dominio.Filtros.filtro import Filtro as Diarizacion
-from Dominio.Filtros.filtro import Filtro as Transcripcion
-from Dominio.Filtros.filtro import Filtro as ParametrosAcusticos
-from Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
-from Dominio.Filtros.filtro import Filtro as Llama
-from Dominio.Filtros.filtro import Filtro as Clasificacion
-# Remplazar por el adaptador de correo
+from .Filtros.filtro import Filtro as IniTransmision
+from .Filtros.filtro import Filtro as ObtenerAudio
+from .Filtros.filtro import Filtro as Diarizacion
+from .Filtros.filtro import Filtro as Transcripcion
+from .Filtros.filtro import Filtro as ParametrosAcusticos
+from .Filtros.filtro import Filtro as DiarizacionYTranscripcion
+from .Filtros.filtro import Filtro as Llama
+from .Filtros.filtro import Filtro as Clasificacion
 from Interfaces.INotificacion import INotificacion
-from Adaptadores.CorreoAdaptador import CorreoAdaptador
-from Dominio.configuracionCorreo import cargarConfiguracionCorreo
 
 class Pipeline:
     def __init__(self, nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
@@ -22,7 +18,7 @@ class Pipeline:
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
-        return self.__stop_event.is_set()
+        return not self.__stop_event.is_set()
 
     def __obtenerNotificador(self) -> INotificacion:
         if self.__notificador is not None:
@@ -105,5 +101,3 @@ class Pipeline:
             if modeloClasificacion.data.existeAlerta:
                 correo = INotificacion()
                 correo.send(modeloClasificacion.data.alerta)
-
-
