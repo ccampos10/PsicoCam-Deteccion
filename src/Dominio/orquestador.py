@@ -3,6 +3,7 @@ from datetime import datetime
 from Interfaces.IHorarioClinico import IHorarioClinico
 from Interfaces.IHorarioOperacion import IHorarioOperacion
 from entidades.SesionClinica import SesionClinica
+from .gestorProcesos import GestorProcesos
 
 class Orquestador:
     def __init__(self, adaptador_clinico: IHorarioClinico, adaptador_operativo: IHorarioOperacion, cantidad_boxes: int = 5):
@@ -13,12 +14,15 @@ class Orquestador:
         self.__fin_operaciones: datetime = None
         self.__cola_programada: list[tuple[datetime, list[SesionClinica]]] = []
         self.__sesiones_activas: list[SesionClinica] = []
+        self.__gestorProcesos = GestorProcesos()
 
-    def iniciarProceso(self, nBox: int):
+    def iniciarProceso(self, nBox: int, supervisor: str):
         print(f"[Orquestador] Iniciando proceso para el BOX {nBox}")
+        self.__gestorProcesos.iniciar_proceso(nBox, supervisor)
 
     def detenerProceso(self, nBox: int):
         print(f"[Orquestador] Deteniendo proceso para el BOX {nBox}")
+        self.__gestorProcesos.detener_proceso(nBox)
 
     def __actualizar_programacion(self, horarios: list[SesionClinica] = None) -> list:
         if horarios is None:
@@ -48,7 +52,7 @@ class Orquestador:
         self.__sesiones_activas.clear()
 
         for box in range(1, self.__cantidad_boxes + 1):
-            self.iniciarProceso(box)
+            self.iniciarProceso(box, "emergencia")
             sesion_emergencia = SesionClinica(datetime.now(), self.__fin_operaciones, box, "emergencia")
             self.__sesiones_activas.append(sesion_emergencia)
         
@@ -134,7 +138,7 @@ class Orquestador:
                     if sesiones_a_iniciar:
                         print(f"[Orquestador] Confirmadas {len(sesiones_a_iniciar)} sesion(es) vigente(s).")
                         for sesion in sesiones_a_iniciar:
-                            self.iniciarProceso(sesion.nBox)
+                            self.iniciarProceso(sesion.nBox, sesion.supervisorEmail)
                             self.__sesiones_activas.append(sesion)
                     else:
                         print("[Orquestador] La(s) sesion(es) fueron cancelada(s).")
