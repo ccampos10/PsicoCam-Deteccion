@@ -7,21 +7,23 @@ from .Filtros.filtro import Filtro as ParametrosAcusticos
 from .Filtros.filtro import Filtro as DiarizacionYTranscripcion
 from .Filtros.filtro import Filtro as Llama
 from .Filtros.filtro import Filtro as Clasificacion
+from .Filtros.FiltroNotificacion import FiltroNotificacion
 from Interfaces.INotificacion import INotificacion
 
 class Pipeline:
-    def __init__(self, nBox: int, supervisor: str, stop_event):
+    def __init__(self, nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
         self.__nBox = nBox
         self.__supervisor = supervisor
         self.__stop_event = stop_event
+        self.__notificador = notificador
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
         return not self.__stop_event.is_set()
 
     @staticmethod
-    def init(nBox: int, supervisor: str, stop_event):
-        pl = Pipeline(nBox, supervisor, stop_event)
+    def init(nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
+        pl = Pipeline(nBox, supervisor, stop_event, notificador)
         pl.start()
 
     def start(self):
@@ -88,6 +90,12 @@ class Pipeline:
                 alerta: instancia de Alerta
             }
             """
-            if modeloClasificacion.data.existeAlerta:
-                correo = INotificacion()
-                correo.send(modeloClasificacion.data.alerta)
+            alerta_a_notificar = (
+                modeloClasificacion.data.alerta
+                if getattr(modeloClasificacion.data, "existeAlerta", False)
+                else None
+            )
+
+            # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
+            filtroNotificacion = FiltroNotificacion(self.__notificador)
+            filtroNotificacion.process(alerta_a_notificar)
