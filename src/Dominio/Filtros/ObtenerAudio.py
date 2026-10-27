@@ -17,7 +17,16 @@ class ObtenerAudio(Filtro):
     """
 
     def __init__(self):
-        self.data = None
+        self._data = None
+
+    @property
+    def data(self):
+        """Streaming de audio vivo (generador de tramas) o None."""
+        return self._data
+
+    @data.setter
+    def data(self, valor):
+        self._data = valor
 
     def process(self, data):
         """Separa el audio y guarda su streaming en ``data``.
