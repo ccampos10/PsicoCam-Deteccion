@@ -1,151 +1,282 @@
 # PsicoCam - Detección
-Sistema desarrollado en python para el proyecto **PsicoCam: Sistema de Monitoreo y Alerta Temprana para Boxes Clínicos.**
 
-## Estructura del proyecto
+## Descripción general
+
+Sistema desarrollado en Python para el proyecto **PsicoCam: Sistema de Monitoreo y Alerta Temprana para Boxes Clínicos**.
+
+Este repositorio contiene el componente de **detección**. Su función es:
+
+1. Recibir el audio (y video) que transmite cada box clínico a través de MediaMTX.
+2. Activar el monitoreo solo durante las sesiones clínicas programadas, según el horario de operación y el horario clínico.
+3. Procesar el audio mediante una cadena de filtros (diarización, transcripción, análisis de parámetros acústicos, contexto de la conversación y clasificación).
+4. Generar y notificar por correo una alerta cuando se identifica un posible **riesgo suicida (RS)** o una **vulneración de derechos (VD)**.
+
+El proyecto completo se divide en tres repositorios: frontend (web), backend y detección (este).
+
+## Estructura de carpetas
+
 ```
-PsicoCam-deteccion/
-├── entorno/
-│   └── ...
+PsicoCam-Deteccion/
 ├── MediaMTX/
-│   └── MediaMTX.exe
-├── src/
-│   ├── Adaptadores/
-│   ├── Dominio/
-|   │   ├── Filtros/
-│   ├── entidades/
-│   └── Interfaces/
-├── .env
-├── .gitignore
-├── LICENSE
-├── main.py
-└── readme.md
+└── src/
+    ├── Adaptadores/
+    │   └── Transporte/
+    ├── Dominio/
+    │   └── Filtros/
+    ├── Interfaces/
+    └── entidades/
 ```
 
-## Descripción de las carpetas
-- **src/Adaptadores/**: Contiene los adaptadores que se comunican directamente con los sistemas externos al programa. Cada adaptador corresponde a una implementación concreta de una de las interfaces definidas en src/Interfaces/.
-- **src/entidades/**: Contiene las entidades y estructuras de datos generales utilizadas por el proyecto. Estas representan los elementos principales que son manejados por la lógica del sistema.
-- **src/Interfaces/**: Contiene la definición de las interfaces de conexión con medios y servicios externos. Define qué operaciones puede realizar cada componente, pero no especifica cómo serán implementadas.
-- **src/Dominio/**: Contiene la lógica principal del programa. Aquí se encuentran los procesos y reglas de negocio que permiten realizar el procesamiento de los datos y coordinar las diferentes partes del sistema.
-- **src/Dominio/Filtros/**: Contiene la lógica correspondiente a los filtros utilizados por el sistema para procesar, clasificar o descartar información de acuerdo con las reglas definidas para el proyecto.
+## Descripción de carpetas y archivos
 
-## Archivos principales
-- **main.py**: Punto de entrada del programa. Se encarga de cargar las variables de entorno, inicializar los componentes necesarios y comenzar los procesos requeridos para la correcta ejecución del sistema.
-- **.env**: Contiene las variables de entorno utilizadas por el sistema, como configuraciones, direcciones de servicios y otros parámetros que pueden variar dependiendo del entorno de ejecución.
-- **.gitignore**: Define los archivos y carpetas que Git debe ignorar y que, por lo tanto, no deben ser incluidos en el repositorio. Entre ellos pueden encontrarse el entorno virtual, archivos temporales, archivos generados durante la ejecución y variables de entorno sensibles.
-- **readme.md**: Documento principal de documentación del proyecto. Contiene información sobre su estructura, componentes y funcionamiento general.
-- **requirements.txt**: Documento que contiene las librerías utilizadas en este proyecto.
+### Carpetas
 
+| Carpeta | Funcionalidad |
+| --- | --- |
+| `MediaMTX/` | Ejecutable y archivos de configuración del servidor MediaMTX, que recibe las transmisiones de los boxes. |
+| `src/Dominio/` | Núcleo del sistema: reglas de negocio, orquestador, pipeline y configuraciones. No depende de ningún servicio externo concreto. |
+| `src/Dominio/Filtros/` | Filtros del pipeline. Cada filtro realiza una etapa del procesamiento y cumple el contrato definido en `filtro.py`. |
+| `src/Interfaces/` | Puertos de la arquitectura hexagonal. Definen qué operaciones se necesitan de los sistemas externos, sin indicar cómo se implementan. |
+| `src/Adaptadores/` | Implementaciones concretas de las interfaces: MongoDB, correo, OBS, MediaMTX y horarios. |
+| `src/Adaptadores/Transporte/` | Adaptadores de transporte de audio y video (ffmpeg). |
+| `src/entidades/` | Entidades y estructuras de datos compartidas por el dominio y los adaptadores (alertas, sesiones clínicas, configuraciones, tramas). |
 
-## Formato de las variables de entorno
-- **VARIABLES_CONFIGURADAS**: Valor booleano que indica si las variables de entornos esta configuradas o no
-- **MEDIAMTX_PATH**: String que indica la ruta en la que se encuentra el ejecutable MediaMTX
+### Archivos principales
 
-Ejemplo
-```txt
-VARIABLES_CONFIGURADAS = "True"
-MEDIAMTX_PATH = "./MediaMTX/MediaMTX.exe"
-```
+| Archivo | Descripción |
+| --- | --- |
+| `main.py` | Punto de entrada. Carga las variables de entorno, inicia (opcionalmente) MediaMTX, levanta la recepción de audio de los boxes y ejecuta el orquestador en un hilo aparte. |
+| `src/Dominio/orquestador.py` | Decide qué boxes monitorear y cuándo. Consulta el horario de operación y el horario clínico, programa el inicio y término de cada sesión y, si falla la consulta de horarios, activa todos los boxes por seguridad. |
+| `src/Dominio/pipeline.py` | Define la cadena de filtros que se ejecuta para cada box mientras su sesión esté activa. |
+| `src/Dominio/Filtros/filtro.py` | Clase abstracta `Filtro` que todos los filtros deben implementar. |
+| `src/Dominio/gestorProcesos.py` | Gestión de los procesos de monitoreo por box. |
+| `src/Dominio/startMediaMTX.py` | Inicia y detiene el servicio MediaMTX local. |
+| `src/Dominio/configuracion*.py` | Lectura de la configuración de MediaMTX, OBS y correo desde las variables de entorno. |
+| `src/Adaptadores/MediaMTXAdaptador.py` | Suscripción a los canales de cada box en MediaMTX, con vigilancia de caídas y reconexión automática (con respaldo a RTSP). |
+| `src/Adaptadores/Transporte/TransporteFFmpeg.py` | Extrae solo la pista de audio con ffmpeg y la entrega como PCM s16le. El video se descarta y nunca llega a Python. |
+| `src/Adaptadores/HorarioOpMongo.py` | Obtiene el horario de operación desde MongoDB (implementa `IHorarioOperacion`). |
+| `src/Adaptadores/MockHorarioClinico.py` | Horario clínico simulado (implementa `IHorarioClinico`). |
+| `src/Adaptadores/AlertasMongo.py` | Registro de alertas en MongoDB. |
+| `src/Adaptadores/BitacoraMongo.py` | Registro de la bitácora en MongoDB. |
+| `src/Adaptadores/CorreoAdaptador.py` | Envío de las notificaciones de alerta por correo (SMTP). |
+| `src/Adaptadores/ObsAdaptador.py` | Control de OBS mediante WebSocket. |
+| `.env.example` | Plantilla de las variables de entorno del sistema. |
+| `.env` | Variables de entorno propias de cada instalación (credenciales, direcciones de servicios). Se crea a partir de `.env.example` y no se incluye en el repositorio. |
+| `.gitignore` | Archivos y carpetas que Git ignora (entorno virtual, `.env`, archivos temporales). |
+| `requirements.txt` | Dependencias de Python del proyecto. |
 
-## Iniciar y ejecutar el proyecto
-Se recomienda generar un entorno de python para manejar las librerías requeridas pare este proyecto
-```cmd
-python -m venv entorno
-```
-Una ves generado el entorno de python, se puede activar ejecutando uno de los siguientes archivos dependiendo del sistema operativo.
-### Windows PowerShell
+## Arquitectura
+
+El sistema combina dos arquitecturas: **hexagonal** para organizar el código y **filtros (pipes and filters)** para procesar el audio.
+
+### Arquitectura hexagonal (puertos y adaptadores)
+
+- **Dominio** (`src/Dominio/`): contiene la lógica del sistema y solo conoce las interfaces.
+- **Interfaces** (`src/Interfaces/`): son los puertos. Por ejemplo, `INotificacion`, `IRegistroAlertas` o `IHorarioClinico`.
+- **Adaptadores** (`src/Adaptadores/`): implementan los puertos y son los únicos que se comunican con servicios externos.
+
+**Por qué se eligió:**
+- El sistema depende de muchos servicios externos (MongoDB, MediaMTX, ffmpeg, OBS, correo y la fuente del horario clínico). Aislarlos en adaptadores evita que un cambio en uno de ellos afecte la lógica de detección.
+- Permite reemplazar una implementación sin tocar el dominio. Por ejemplo, el horario clínico se obtiene hoy desde `MockHorarioClinico` y puede cambiarse por un adaptador real.
+- Facilita las pruebas, ya que el dominio y los adaptadores se pueden probar por separado con implementaciones simuladas.
+
+### Arquitectura de filtros (pipes and filters)
+
+Cada box con una sesión activa ejecuta el `Pipeline`, una cadena de filtros que transforma los datos paso a paso hasta decidir si existe una alerta. Todos los filtros implementan la clase abstracta `Filtro`, con un método `process(data)` que ejecuta la etapa y una propiedad `data` que expone su resultado.
+
+El flujo es el siguiente:
+
+1. Se inicia la transmisión del box asignado y se obtiene su audio.
+2. A partir del audio se obtienen, de forma independiente, la diarización, la transcripción y los parámetros acústicos.
+3. Se combinan la diarización y la transcripción, y un modelo de lenguaje (LLM) extrae el contexto verbal de la conversación.
+4. La clasificación recibe el contexto verbal y los parámetros acústicos, y determina si existe una alerta.
+5. Si existe una alerta, se genera y se notifica por correo. El ciclo se repite mientras dure la consulta y se detiene cuando esta termina.
+
+| Etapa | Filtro | Resultado |
+| --- | --- | --- |
+| Inicio de transmisión | `ConexionStreaming.py` | Referencia a la transmisión del box. |
+| Obtener audio | `ObtenerAudio.py` | Flujo de audio en streaming. |
+| Diarización | Por implementar | Quién habla en cada momento. |
+| Transcripción | Por implementar | Texto de la conversación. |
+| Parámetros acústicos | `parametrosAcusticos.py` | Características acústicas del audio. |
+| Diarización + Transcripción | Por implementar | Conversación transcrita y separada por hablante. |
+| Contexto verbal (LLM) | Por implementar | Si se identifica RS o VD, el fragmento de interés y, en caso de RS, el nivel de planificación. |
+| Clasificación | Por implementar | Si existe alerta, su tipo (RS o VD) y su nivel de urgencia (rojo, amarillo o verde). |
+| Notificación | `CorreoAdaptador.py` (puerto `INotificacion`) | Envío de la alerta por correo. |
+
+**Criterio de clasificación:** si en la conversación se habla de una vulneración de derechos, o de una acción suicida ya planificada, se genera una alerta roja. En los demás casos, un modelo de clasificación preentrenado usa el contexto verbal y los parámetros acústicos para determinar si existe una alerta y su nivel.
+
+Las etapas por implementar están definidas en `pipeline.py`.
+
+**Por qué se eligió:**
+- Cada etapa tiene una única responsabilidad y un contrato común, por lo que se puede desarrollar, probar y reemplazar de forma independiente (por ejemplo, cambiar el modelo de transcripción sin tocar el resto).
+- Permite que distintos integrantes del equipo trabajen en filtros distintos en paralelo.
+- La salida de cada etapa alimenta a la siguiente, lo que calza con el procesamiento continuo de audio y facilita agregar, quitar o reordenar etapas.
+
+## Instrucciones de ejecución
+
+### Requisitos previos
+
+- Python 3.14
+- ffmpeg con soporte SRT (se verifica con `ffmpeg -protocols | grep srt`)
+- MediaMTX con SRT habilitado en el puerto 8890 (el ejecutable para Windows se incluye en `MediaMTX/`)
+- MongoDB accesible desde el equipo
+- OBS Studio con WebSocket habilitado (solo si se usa `ObsAdaptador`)
+
+### Variables de entorno
+
+Se definen en un archivo `.env` en la raíz del proyecto. Se puede partir copiando la plantilla, que incluye todas las variables con comentarios:
+
 ```bash
-.\entorno\Scripts\Activate.ps1
+cp .env.example .env
 ```
-### Windows CMD
-```bash
-.\entorno\Scripts\activate.bat
-```
-### Linux
-```bash
-.\entorno\Scripts\activate
-```
-Una ves activado el entorno de python, instala las dependencias requeridas con el comando
-```bash
-pip install -r requirements.txt
-```
-Con todos los pasos anteriores realizados, el proyecto puede ser iniciado ejecutando el archivo main.py desde la raíz del proyecto:
+
+**Ejecutable de MediaMTX**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MEDIAMTX_PATH` | Ruta al ejecutable de MediaMTX. | `./MediaMTX/mediamtx.exe` |
+| `INICIAR_MEDIAMTX` | Si es `True`, `main.py` inicia el servidor MediaMTX local. | `False` |
+| `MEDIAMTX_DURACION_SEGUNDOS` | Duración de la ejecución en segundos (`0` = indefinida). | `0` |
+
+**Conexión a MediaMTX**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MEDIAMTX_HOST` | IP o nombre del servidor MediaMTX. Sin este valor el sistema no se conecta a ningún box. | - |
+| `MEDIAMTX_PROTOCOLO` | Protocolo de lectura: `srt` (recomendado) o `rtsp`. | `srt` |
+| `MEDIAMTX_SRT_PUERTO` | Puerto SRT. | `8890` |
+| `MEDIAMTX_RTSP_PUERTO` | Puerto RTSP. | `8554` |
+| `MEDIAMTX_LATENCIA_MS` | Latencia de lectura (ms). | `250` |
+| `MEDIAMTX_USUARIO` / `MEDIAMTX_CLAVE` | Credenciales de lectura (opcionales, solo si MediaMTX exige autenticación). | - |
+| `MEDIAMTX_PASSPHRASE` | Frase de cifrado SRT (opcional). Debe coincidir con la del servidor. | - |
+| `MEDIAMTX_CANAL_BOX1` a `MEDIAMTX_CANAL_BOX5` | Path que publica cada box. Un box sin canal queda fuera de la recepción. | `box1` |
+| `MEDIAMTX_HOST_BOXn` / `MEDIAMTX_PUERTO_BOXn` | Opcionales: apuntan un box a otro servidor o puerto. | - |
+
+**Recepción de audio**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MEDIAMTX_MUESTREO_AUDIO` | Frecuencia de muestreo del audio entregado (Hz). | `16000` |
+| `MEDIAMTX_CANALES_AUDIO` | Canales de audio (1 = mono). | `1` |
+| `MEDIAMTX_MS_AUDIO` | Duración de cada bloque de audio entregado (ms). | `100` |
+| `MEDIAMTX_COLA_MAXIMA` | Tamaño máximo de la cola de bloques. | `250` |
+| `MEDIAMTX_FFMPEG_PATH` | Ruta al ejecutable de ffmpeg, necesario para leer por SRT. Si se omite, se busca en el `PATH`. | - |
+| `MEDIAMTX_PROBE_TCP` | Verificación TCP previa a la conexión. | `True` |
+
+**Reconexión automática**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MEDIAMTX_TIMEOUT_CONEXION` | Segundos máximos para conectar. | `10` |
+| `MEDIAMTX_TIMEOUT_ESTABLECIMIENTO` | Segundos máximos para establecer la conexión. | `8` |
+| `MEDIAMTX_TIMEOUT_SIN_DATOS` | Segundos sin datos para declarar una caída. | `15` |
+| `MEDIAMTX_RECONEXION_DELAY_INICIAL` | Espera inicial antes de reintentar (s). | `2` |
+| `MEDIAMTX_RECONEXION_FACTOR` | Factor multiplicador de la espera entre reintentos. | `2` |
+| `MEDIAMTX_RECONEXION_DELAY_MAXIMO` | Espera máxima entre reintentos (s). | `30` |
+| `MEDIAMTX_RECONEXION_JITTER` | Variación aleatoria aplicada a la espera. | `0.2` |
+| `MEDIAMTX_RECONEXION_MAX_INTENTOS` | Máximo de reintentos (`0` = indefinido). | `0` |
+| `MEDIAMTX_INTENTOS_ANTES_DE_ALTERNATIVA` | Intentos con el protocolo primario antes de probar el de respaldo (SRT ↔ RTSP). | `3` |
+
+**MongoDB**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MONGODB_URI` | URI de conexión (horario de operación y bitácora). | `mongodb://localhost:27017` |
+| `MONGODB_DATABASE` | Nombre de la base de datos. | `psicocam` |
+| `MONGODB_HORA_OPERACION_COLLECTION` | Colección con el horario de operación. | `hora_operacion` |
+| `MONGODB_BITACORA_COLLECTION` | Colección de la bitácora. | `bitacora` |
+| `MONGO_URI` | URI de conexión para el registro de alertas. | `mongodb://127.0.0.1:27017` |
+| `MONGO_DB_NAME` | Base de datos del registro de alertas (colección `alertas`). | `psicocam` |
+
+El documento de horario de operación debe contener los campos `horaInicio` y `horaTermino`, como fechas BSON o cadenas ISO 8601.
+
+**OBS**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `OBS_BOX1_HOST` a `OBS_BOX5_HOST` | Dirección del OBS de cada box. | - |
+| `OBS_BOX1_PUERTO` a `OBS_BOX5_PUERTO` | Puerto WebSocket del OBS de cada box. | `4455` |
+| `OBS_BOX1_PASSWORD` a `OBS_BOX5_PASSWORD` | Contraseña WebSocket del OBS de cada box. | - |
+| `OBS_RED_ESCANEO` | Red a escanear para descubrir los boxes. | - |
+| `OBS_PUERTO` | Puerto WebSocket usado en el descubrimiento. | `4455` |
+| `OBS_PASSWORD` | Contraseña WebSocket usada en el descubrimiento (la misma para todos los boxes). | - |
+
+**Correo (SMTP)**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `SMTP_HOST` | Servidor SMTP. | - |
+| `SMTP_PORT` | Puerto SMTP. | `587` |
+| `SMTP_USER` | Usuario SMTP. | - |
+| `SMTP_PASSWORD` | Contraseña SMTP. | - |
+| `SMTP_FROM` | Remitente que se muestra. Si se omite, se usa `SMTP_USER`. | - |
+
+La URL de lectura de cada box por SRT se construye como `srt://<host>:<puerto>?streamid=read:<canal>&mode=caller&latency=<microsegundos>`.
+
+### Instalación
+
+1. Clonar el repositorio y cambiarse a la rama de desarrollo:
+
+   ```bash
+   git clone https://github.com/ccampos10/PsicoCam-Deteccion.git
+   cd PsicoCam-Deteccion
+   git checkout Dev
+   ```
+
+2. Crear el entorno virtual:
+
+   ```bash
+   python -m venv entorno
+   ```
+
+3. Activar el entorno según el sistema operativo:
+
+   - Windows PowerShell:
+
+     ```powershell
+     .\entorno\Scripts\Activate.ps1
+     ```
+
+   - Windows CMD:
+
+     ```cmd
+     .\entorno\Scripts\activate.bat
+     ```
+
+   - Linux / macOS:
+
+     ```bash
+     source entorno/bin/activate
+     ```
+
+4. Instalar las dependencias:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+5. Crear el archivo `.env` a partir de `.env.example` y completar las variables.
+
+### Ejecución
+
+Desde la raíz del proyecto:
+
 ```bash
 python main.py
 ```
-El archivo main.py se encargará de inicializar los componentes necesarios para la ejecución del sistema.
 
-## Versiones instaladas
+`main.py` muestra el estado de cada box y los bloques de audio recibidos, y ejecuta el orquestador. Para detenerlo, usar `Ctrl + C`.
+
+## Librerías y versiones utilizadas
 
 | Dependencia | Versión | Uso |
 | --- | --- | --- |
-| python-dotenv | 1.2.4 | Leer las variables de entorno desde el archivo .env |
+| obsws-python | 1.8.0 | Control de OBS mediante WebSocket. |
+| python-dotenv | 1.2.4 | Lectura de las variables de entorno desde `.env`. |
+| numpy | >= 1.26 | Procesamiento numérico de las señales. |
+| opencv-python-headless | >= 4.9 | Procesamiento de video e imagen sin interfaz gráfica. |
+| pymongo | 4.10.1 | Conexión con MongoDB. |
+| librosa | 1.0.0 | Extracción de parámetros acústicos del audio. |
 
-## Horario de operación en MongoDB
-
-`src/Adaptadores/HorarioOpMongo.py` implementa `IHorarioOperacion` y consulta el primer documento de la colección `hora_operacion` (configurable mediante `MONGODB_HORA_OPERACION_COLLECTION`).
-
-Configura en `.env`:
-
-```txt
-MONGODB_URI = "mongodb://localhost:27017"
-MONGODB_DATABASE = "psicocam"
-MONGODB_HORA_OPERACION_COLLECTION = "hora_operacion"
-```
-
-El documento debe contener `horaInicio` y `horaTermino`. El adaptador acepta fechas BSON de MongoDB o cadenas ISO 8601, y devuelve una tupla de objetos `datetime`.
-## Recepción continua de audio y video desde MediaMTX (SCRUM-427)
-
-El sistema se suscribe a los *paths* publicados en MediaMTX y entrega la pista
-de audio incrustada en el video de forma continua al resto del programa, con
-reconexión automática ante caídas. El video se descarta en ffmpeg (`-map 0:a:0
--vn`) y nunca llega a Python: solo se trata audio PCM s16le listo para ASR y
-análisis acústico.
-
-### Requisitos
-- **MediaMTX** (por ejemplo `mediamtx-bin`) con SRT habilitado en el puerto 8890.
-- **ffmpeg** con soporte SRT en el sistema: `ffmpeg -protocols | grep srt`.
-
-### Variables de entorno
-| Variable | Descripción | Por defecto |
-| --- | --- | --- |
-| `MEDIAMTX_HOST` | IP o host del servidor MediaMTX | `127.0.0.1` |
-| `MEDIAMTX_PUERTO` | Puerto SRT de MediaMTX | `8890` |
-| `MEDIAMTX_CANAL_BOX1..5` | Path que publica cada box | vacío |
-| `MEDIAMTX_LATENCIA_MS` | Latencia SRT de lectura | `250` |
-| `MEDIAMTX_PROTOCOLO_ALTERNATIVO` | `rtsp` activa el plan B | vacío |
-| `MEDIAMTX_MUESTREO_AUDIO` | Frecuencia del audio entregado | `16000` |
-| `MEDIAMTX_TIMEOUT_SIN_DATOS` | Segundos sin datos para declarar caída | `5` |
-| `INICIAR_MEDIAMTX` | Levanta el servicio MediaMTX local | `False` |
-| `MEDIAMTX_DURACION_SEGUNDOS` | Duración de la demo (0 = indefinido) | `0` |
-
-La URL de lectura se construye como
-`srt://<host>:<puerto>?streamid=read:<canal>&mode=caller&latency=<microsegundos>`.
-
-### Archivos involucrados
-- `src/Adaptadores/MediaMTXAdaptador.py`: suscripción por box, watchdog, reconexión
-  con backoff y plan B a RTSP.
-- `src/Adaptadores/Transporte/TransporteFFmpeg.py`: extrae solo la pista de audio
-  incrustada (`-map 0:a:0 -vn`) como PCM s16le por `pipe:1`.
-- `src/Interfaces/IConsumidorAudiovisual.py`: contrato para recibir los bloques de audio.
-- `src/entidades/ConfiguracionBoxMediaMTX.py`, `EstadoConexionMediaMTX.py`,
-  `TramaAudiovisual.py`, `OpcionesMediaMTX.py`: configuración, estado y datos.
-- `src/Dominio/configuracionMediaMTX.py`: lectura de la configuración desde `.env`.
-
-### Ejecución
-```bash
-python main.py
-```
-`main.py` muestra el estado de cada box y los bloques de audio entregados, para
-comprobar que la señal está lista para ASR y análisis acústico.
-
-### Prueba end-to-end
-```bash
-python prueba_mediamtx.py
-```
-La prueba levanta un servidor MediaMTX real, publica un stream de prueba, verifica la
-recepción de audio, corta la publicación para comprobar la caída y verifica que
-la suscripción se restablece sola.
-
-### Notas
-- La latencia se controla con el parámetro `latency` de SRT. No se usan
-  `-flags low_delay` ni `-fflags nobuffer` porque descartan el audio que llega con retraso.
+**Software requerido:** Python 3.14, ffmpeg (con SRT), MediaMTX, MongoDB y, opcionalmente, OBS Studio.
