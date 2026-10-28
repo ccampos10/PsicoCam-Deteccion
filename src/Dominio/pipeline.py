@@ -14,18 +14,28 @@ from Interfaces.INotificacion import INotificacion
 
 
 class Pipeline:
-    def __init__(self, nBox: int, supervisor: str, stop_event):
+    def __init__(self, nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
         self.__nBox = nBox
         self.__supervisor = supervisor
         self.__stop_event = stop_event
+        self.__notificador = notificador
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
         return self.__stop_event is None or not self.__stop_event.is_set()
 
+    def __obtenerNotificador(self) -> INotificacion:
+        if self.__notificador is not None:
+            return self.__notificador
+        configuracion = cargarConfiguracionCorreo()
+        if configuracion is None:
+            return None
+        self.__notificador = CorreoAdaptador(configuracion)
+        return self.__notificador
+
     @staticmethod
-    def init(nBox: int, supervisor: str, stop_event):
-        pl = Pipeline(nBox, supervisor, stop_event)
+    def init(nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
+        pl = Pipeline(nBox, supervisor, stop_event, notificador)
         pl.start()
 
     def start(self):
