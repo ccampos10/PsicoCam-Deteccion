@@ -17,7 +17,16 @@ class ObtenerAudio(Filtro):
     """
 
     def __init__(self):
-        self.__data = None
+        self._data = None
+
+    @property
+    def data(self):
+        """Streaming de audio vivo (generador de tramas) o None."""
+        return self._data
+
+    @data.setter
+    def data(self, valor):
+        self._data = valor
 
     def process(self, data):
         """Separa el audio y guarda su streaming en ``data``.
@@ -37,9 +46,5 @@ class ObtenerAudio(Filtro):
         if tramas is None:
             return None
         # SCRUM-601: guardar la referencia al streaming de audio en data.
-        self.__data = tramas
-        return self.__data
-
-    @property
-    def data(self):
-        return self.__data
+        self._data = tramas
+        return self._data

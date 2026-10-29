@@ -119,7 +119,21 @@ class ConexionStreaming(Filtro):
         self.__streaming = streaming
         self.__bitacora = registroBitacora
         self.__ultimoErrorObs = None
-        self.__data = None
+        self._data = None
+
+    @property
+    def ultimoErrorObs(self):
+        """Ultimo error de OBS (None si el ultimo iniciar tuvo exito)."""
+        return self.__ultimoErrorObs
+
+    @property
+    def data(self):
+        """Conexion activa (transporte vivo) o None si no hay conexion."""
+        return self._data
+
+    @data.setter
+    def data(self, valor):
+        self._data = valor
 
     def process(self, data):
         """Conecta el box indicado y guarda la referencia activa en ``data``.
@@ -144,18 +158,14 @@ class ConexionStreaming(Filtro):
             conexion = None
         if conexion is None:
             # SCRUM-599: no dejar referencia obsoleta ante un fallo.
-            self.__data = None
+            self._data = None
             return None
         # SCRUM-599: guardar la referencia de la conexion activa en data.
         # Se guarda el objeto vivo (con su generador .tramas()), sin
         # copiarlo, cerrarlo ni fragmentarlo: la conexion permanece abierta
         # como fuente de lectura constante en memoria para ObtenerAudio.
-        self.__data = conexion
-        return self.__data
-
-    @property
-    def data(self):
-        return self.__data
+        self._data = conexion
+        return self._data
 
 # Guardar trama de audio
 # import wave

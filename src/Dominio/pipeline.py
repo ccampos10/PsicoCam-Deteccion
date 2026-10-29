@@ -17,21 +17,31 @@ from src.Dominio.Filtros.filtro import Filtro as Clasificacion
 from src.Interfaces.INotificacion import INotificacion
 
 class Pipeline:
-    def __init__(self, nBox: int, supervisor: str, stop_event):
+    def __init__(self, nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
         self.__nBox = nBox
         self.__supervisor = supervisor
         self.__stop_event = stop_event
         self.__bitacora = BitacoraMongo()
+        self.__notificador = notificador
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
         return not self.__stop_event.is_set()
 
     @staticmethod
-    def init(nBox: int, supervisor: str, stop_event):
-        pl = Pipeline(nBox, supervisor, stop_event)
+    def init(nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
+        pl = Pipeline(nBox, supervisor, stop_event, notificador)
         atexit.register(pl.stop)
         pl.start()
+
+    def __obtenerNotificador(self) -> INotificacion:
+        if self.__notificador is not None:
+            return self.__notificador
+        configuracion = cargarConfiguracionCorreo()
+        if configuracion is None:
+            return None
+        self.__notificador = CorreoAdaptador(configuracion)
+        return self.__notificador
 
     def stop(self):
         Debug.info(f"Pipeline-{self.__nBox}", "Deteniendo proceso...")
