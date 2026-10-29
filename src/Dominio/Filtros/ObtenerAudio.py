@@ -39,12 +39,14 @@ class ObtenerAudio(Filtro):
         """
         if data is None:
             return None
+
         # SCRUM-600: separar la pista de audio de la de video.
         # El transporte solo entrega audio (el video se descarto en ffmpeg),
         # asi que basta con exponer su generador de tramas sin copiarlo.
         tramas = data.tramas() if hasattr(data, "tramas") else data
         if tramas is None:
             return None
+
         # SCRUM-601: guardar la referencia al streaming de audio en data.
         self.data = tramas
         return self.data

@@ -1,13 +1,17 @@
 # Remplazar por los scripts en donde se implementa cada filtro
-from .Filtros.filtro import Filtro as IniTransmision
-from .Filtros.filtro import Filtro as ObtenerAudio
-from .Filtros.filtro import Filtro as Diarizacion
-from .Filtros.filtro import Filtro as Transcripcion
-from .Filtros.filtro import Filtro as ParametrosAcusticos
-from .Filtros.filtro import Filtro as DiarizacionYTranscripcion
-from .Filtros.filtro import Filtro as Llama
-from .Filtros.filtro import Filtro as Clasificacion
+from Dominio.Filtros.ConexionStreaming import ConexionStreaming
+from Dominio.Filtros.ObtenerAudio import ObtenerAudio
+from Dominio.Filtros.PrepararAudio import PrepararAudio
+from Dominio.Filtros.TranscribirAudio import TranscribirAudio
+from Dominio.Filtros.filtro import Filtro as Diarizacion
+from Dominio.Filtros.filtro import Filtro as ParametrosAcusticos
+from Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
+from Dominio.Filtros.filtro import Filtro as Llama
+from Dominio.Filtros.filtro import Filtro as Clasificacion
+
+# Remplazar por el adaptador de correo
 from Interfaces.INotificacion import INotificacion
+
 
 class Pipeline:
     def __init__(self, nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
@@ -18,7 +22,7 @@ class Pipeline:
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
-        return not self.__stop_event.is_set()
+        return self.__stop_event is None or not self.__stop_event.is_set()
 
     def __obtenerNotificador(self) -> INotificacion:
         if self.__notificador is not None:
@@ -35,42 +39,59 @@ class Pipeline:
         pl.start()
 
     def start(self):
-
         """
         Indagar en como obtener el flujo de audio y video, hay que crear fragmentos de x segundos, o se puede trabajar con ellos en streaming.
         Es necesario generar una cola de procesamiento??
         """
+        # Iniciar transmision y filtros con estado una sola vez por sesion del box
+        conexionStreaming = ConexionStreaming()
+        obtenerAudio = ObtenerAudio()
+        prepararAudio = PrepararAudio()
+        transcribirAudio = TranscribirAudio()
 
-        while not self.__continuar():
-            # Iniciar transmision
-            transmision = IniTransmision()
-            transmision.process(self.__nBox)
-            # transmision.data # Obtiene el objeto que hace referencia a la transmicion
+        conexionStreaming.process(self.__nBox)
+        # conexionStreaming.data # Obtiene el objeto que hace referencia a la transmision
 
-            # Obtener canal de audio
-            audio = ObtenerAudio()
-            audio.process(transmision.data)
-            # audio.data # Obtiene el objeto que hace referencia al audio en streaming
+        # Obtener canal de audio
+        obtenerAudio.process(conexionStreaming.data)
+        # obtenerAudio.data # Obtiene el objeto que hace referencia al audio en streaming
 
-            # Realizar la diarizacion
+        while self.__continuar():
+            if obtenerAudio.data is None:
+                conexionStreaming.process(self.__nBox)
+                obtenerAudio.process(conexionStreaming.data)
+                if obtenerAudio.data is None:
+                    break
+
+            # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
+            prepararAudio.process(obtenerAudio.data)
+            # prepararAudio.data # Obtiene el AudioPreparado listo para transcripcion, diarizacion y acustica
+
+            if prepararAudio.data is None:
+                continue
+
+            # Si el bloque completo es silencio, se evita ejecutar diarizacion, transcripcion y LLM
+            if prepararAudio.data.esSilencio:
+                continue
+
+            # Realizar la diarizacion sobre el mismo bloque AudioPreparado
             diarizacion = Diarizacion()
-            diarizacion.process(audio.data)
+            diarizacion.process(prepararAudio.data)
             # diarizacion.data # Obtiene el objeto que hace referencia a la diarizacion
 
-            # Realizar la transcripción
-            transcripcion = Transcripcion()
-            transcripcion.process(audio.data)
-            # transcripcion.data # Obtiene el objeto que hace referencia a la transcripción
+            # Realizar la transcripcion
+            transcribirAudio.process(prepararAudio.data)
+            # transcribirAudio.data # Obtiene la lista de SegmentoTranscripcion
 
-            # Obtener parametros acusticos
+            # Obtener parametros acusticos sobre el mismo bloque AudioPreparado
             parametrosAcusticos = ParametrosAcusticos()
-            parametrosAcusticos.process(audio.data)
+            parametrosAcusticos.process(prepararAudio.data)
             # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los parametros acusticos
 
-            # Combina la diarizacion con la transcripción
+            # Combina la diarizacion con la transcripcion
             diarizacionYTranscripcion = DiarizacionYTranscripcion()
-            diarizacionYTranscripcion.process(diarizacion.data, transcripcion.data)
-            # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los datos combinados
+            diarizacionYTranscripcion.process(diarizacion.data, transcribirAudio.data)
+            # diarizacionYTranscripcion.data # Obtiene el objeto que hace referencia a los datos combinados
 
             # Obtener el contexto de la conversacion
             modeloLLM = Llama(diarizacionYTranscripcion.data)
@@ -83,10 +104,8 @@ class Pipeline:
                 fragmentoDeInteres: Fragmento de la conversacion en string
                 # en caso de RS
                 nivelPlanificacion: Alto o Medio o Bajo
-
             }
             """
-
             # Aplicar el modelo de clasificacion
             modeloClasificacion = Clasificacion()
             modeloClasificacion.process(modeloLLM.data, parametrosAcusticos.data, self.__supervisor)

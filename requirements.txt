@@ -1,7 +1,11 @@
+--extra-index-url https://download.pytorch.org/whl/cu124
 obsws-python==1.8.0
 python-dotenv==1.2.4
 numpy>=1.26
 opencv-python-headless>=4.9
 pymongo==4.10.1
+torch==2.5.1+cu124
+openai-whisper
+sounddevice
 diart>=0.9
 librosa==1.0.0
