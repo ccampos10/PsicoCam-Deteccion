@@ -1,15 +1,15 @@
-# Remplazar por los scripts en donde se implementa cada filtro
 from Dominio.Filtros.ConexionStreaming import ConexionStreaming
 from Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from Dominio.Filtros.PrepararAudio import PrepararAudio
 from Dominio.Filtros.TranscribirAudio import TranscribirAudio
-from Dominio.Filtros.filtro import Filtro as Diarizacion
-from Dominio.Filtros.filtro import Filtro as ParametrosAcusticos
-from Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
-from Dominio.Filtros.filtro import Filtro as Llama
-from Dominio.Filtros.filtro import Filtro as Clasificacion
+from Dominio.Filtros.diarizacion import Diarizacion
+from Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
+from Dominio.Filtros.sincronizacion import Sincronizacion
+from Dominio.Filtros.contextoLlama import ContextoLlama
+from Dominio.Filtros.clasificacion import Clasificacion
 
-# Remplazar por el adaptador de correo
+from Dominio.configuracionCorreo import cargarConfiguracionCorreo
+from Adaptadores.CorreoAdaptador import CorreoAdaptador
 from Interfaces.INotificacion import INotificacion
 
 
@@ -47,7 +47,13 @@ class Pipeline:
         conexionStreaming = ConexionStreaming()
         obtenerAudio = ObtenerAudio()
         prepararAudio = PrepararAudio()
+        diarizacion = Diarizacion()
         transcribirAudio = TranscribirAudio()
+        parametrosAcusticos = ParametrosAcusticos()
+        sincronizacion = Sincronizacion()
+        modeloLLM = ContextoLlama()
+        # El modelo de clasificacion carga/entrena una sola vez por sesion.
+        clasificacion = Clasificacion(supervisor=self.__supervisor, nBox=self.__nBox)
 
         conexionStreaming.process(self.__nBox)
         # conexionStreaming.data # Obtiene el objeto que hace referencia a la transmision
@@ -75,48 +81,45 @@ class Pipeline:
                 continue
 
             # Realizar la diarizacion sobre el mismo bloque AudioPreparado
-            diarizacion = Diarizacion()
-            diarizacion.process(prepararAudio.data)
-            # diarizacion.data # Obtiene el objeto que hace referencia a la diarizacion
+            diarizacion.process(prepararAudio.data.tramas)
+            # diarizacion.data # Lista de marcas [{hora: persona}]
 
             # Realizar la transcripcion
             transcribirAudio.process(prepararAudio.data)
-            # transcribirAudio.data # Obtiene la lista de SegmentoTranscripcion
+            # transcribirAudio.data # Lista de SegmentoTranscripcion
 
             # Obtener parametros acusticos sobre el mismo bloque AudioPreparado
-            parametrosAcusticos = ParametrosAcusticos()
-            parametrosAcusticos.process(prepararAudio.data)
-            # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los parametros acusticos
+            parametrosAcusticos.process(prepararAudio.data.audio)
+            # parametrosAcusticos.data # Diccionario de parametros acusticos
 
             # Combina la diarizacion con la transcripcion
-            diarizacionYTranscripcion = DiarizacionYTranscripcion()
-            diarizacionYTranscripcion.process(diarizacion.data, transcribirAudio.data)
-            # diarizacionYTranscripcion.data # Obtiene el objeto que hace referencia a los datos combinados
+            transcripciones = [{segmento.inicio: segmento.texto}
+                               for segmento in transcribirAudio.data]
+            sincronizacion.process(transcripciones, diarizacion.data)
+            # sincronizacion.data # Lista de turnos [{persona: frase}]
+
+            if not sincronizacion.data:
+                continue
 
             # Obtener el contexto de la conversacion
-            modeloLLM = Llama(diarizacionYTranscripcion.data)
-            modeloLLM.process()
-            """
-            modeloLLM.data
-            Se espera una estructura parecida a:
-            {
-                identificado: VD o RS o nada
-                fragmentoDeInteres: Fragmento de la conversacion en string
-                # en caso de RS
-                nivelPlanificacion: Alto o Medio o Bajo
-            }
-            """
-            # Aplicar el modelo de clasificacion
-            modeloClasificacion = Clasificacion()
-            modeloClasificacion.process(modeloLLM.data, parametrosAcusticos.data, self.__supervisor)
-            """
-            modeloClasificacion.data
-            Se espera una estructura parecida a:
-            {
-                existeAlerta: True o False
-                alerta: instancia de Alerta
-            }
-            """
-            if modeloClasificacion.data.existeAlerta:
-                correo = INotificacion()
-                correo.send(modeloClasificacion.data.alerta)
+            modeloLLM.process(sincronizacion.data)
+            # modeloLLM.data # Diccionario de indicadores booleanos
+
+            # Texto de la ventana para dejar trazabilidad en la alerta.
+            fragmento = " ".join(f"{hablante}: {frase}"
+                                 for turno in sincronizacion.data
+                                 for hablante, frase in turno.items())
+
+            # Aplicar el modelo de clasificacion: recibe un solo diccionario con
+            # el contexto verbal y los parametros acusticos.
+            alerta = clasificacion.process({
+                "clasificacionLLM": modeloLLM.data,
+                "parametros": parametrosAcusticos.data or {},
+                "fragmentoConversacion": fragmento,
+            })
+            # clasificacion.data # Instancia de Alerta o None
+
+            if alerta is not None:
+                notificador = self.__obtenerNotificador()
+                if notificador is not None:
+                    notificador.send(alerta)
