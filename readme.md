@@ -101,7 +101,7 @@ El flujo es el siguiente:
 | Parámetros acústicos | `parametrosAcusticos.py` | Características acústicas del audio. |
 | Diarización + Transcripción | Por implementar | Conversación transcrita y separada por hablante. |
 | Contexto verbal (LLM) | Por implementar | Si se identifica RS o VD, el fragmento de interés y, en caso de RS, el nivel de planificación. |
-| Clasificación | Por implementar | Si existe alerta, su tipo (RS o VD) y su nivel de urgencia (rojo, amarillo o verde). |
+| Clasificación | `clasificacion.py` | Si existe alerta, su tipo (RS o VD) y su nivel de urgencia (rojo, amarillo o verde). |
 | Notificación | `CorreoAdaptador.py` (puerto `INotificacion`) | Envío de la alerta por correo. |
 
 **Criterio de clasificación:** si en la conversación se habla de una vulneración de derechos, o de una acción suicida ya planificada, se genera una alerta roja. En los demás casos, un modelo de clasificación preentrenado usa el contexto verbal y los parámetros acústicos para determinar si existe una alerta y su nivel.
