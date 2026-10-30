@@ -212,6 +212,14 @@ El documento de horario de operación debe contener los campos `horaInicio` y `h
 | `SMTP_PASSWORD` | Contraseña SMTP. | - |
 | `SMTP_FROM` | Remitente que se muestra. Si se omite, se usa `SMTP_USER`. | - |
 
+**Clasificación de alertas**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MODELO_CLASIFICACION_RUTA` | Ruta obligatoria al modelo preentrenado guardado con `joblib`. El filtro no entrena modelos en tiempo de ejecución. | `./modelos/clasificacion.joblib` |
+
+El modelo debe haberse entrenado con el vector de características en el orden definido en `clasificacion.py` y exponer `predict(X)`.
+
 La URL de lectura de cada box por SRT se construye como `srt://<host>:<puerto>?streamid=read:<canal>&mode=caller&latency=<microsegundos>`.
 
 ### Instalación

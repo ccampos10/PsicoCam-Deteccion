@@ -52,7 +52,7 @@ class Pipeline:
         parametrosAcusticos = ParametrosAcusticos()
         sincronizacion = Sincronizacion()
         modeloLLM = ContextoLlama()
-        # El modelo de clasificacion carga/entrena una sola vez por sesion.
+        # El modelo de clasificacion (.joblib) se carga una sola vez por sesion.
         clasificacion = Clasificacion(supervisor=self.__supervisor, nBox=self.__nBox)
 
         conexionStreaming.process(self.__nBox)

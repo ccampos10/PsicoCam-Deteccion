@@ -24,10 +24,11 @@ o un nivel (``"Bajo"``, ``"Medio"``, ``"Alto"``, ``NivelAlerta``, 1/2/3).
 También puede devolver ``{"nivel": ..., "categoria": ...}``. El vector de
 características respeta el orden de ``CARACTERISTICAS``.
 
-Si no se inyecta un modelo ni se configura ``MODELO_CLASIFICACION_RUTA``, se
-entrena un ``RandomForestClassifier`` de ejemplo con datos sintéticos que
-codifican el diagrama y RF-05. Para producción se debe inyectar el modelo
-preentrenado real o cargarlo desde la variable de entorno con ``joblib``.
+El modelo debe estar previamente entrenado y guardado con ``joblib``. Se carga
+desde ``rutaModelo`` o desde la variable de entorno ``MODELO_CLASIFICACION_RUTA``
+(también se acepta ``CLASIFICACION_MODELO_RUTA``). Si no se entrega ninguno de
+los dos, el filtro falla con ``ErrorClasificacion``: no se entrena ningún modelo
+en tiempo de ejecución.
 """
 
 import math
@@ -38,8 +39,8 @@ from numbers import Real
 from Dominio.Filtros.filtro import Filtro
 from entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
 
-# Orden estable del vector que recibe el modelo. Si se entrena un modelo nuevo,
-# debe usar exactamente este orden.
+# Orden estable del vector que recibe el modelo. El modelo preentrenado debe
+# usar exactamente este orden de características.
 CAMPOS_ACUSTICOS = ("f0Media", "f0Desviacion", "jitter", "f1", "f2", "f3", "tramasVoz")
 CAMPOS_LLM = (
     "esVD",
@@ -61,65 +62,6 @@ _SIN_ALERTA = {"", "none", "null", "sin_alerta", "sin alerta", "ninguna", "no", 
 
 class ErrorClasificacion(RuntimeError):
     """El modelo no está disponible o devolvió una salida que no se puede interpretar."""
-
-
-_MODELO_RF_POR_DEFECTO = None
-
-
-def _entrenarRandomForestPorDefecto():
-    """Entrena un RandomForest de ejemplo si no hay modelo preentrenado.
-
-    El dataset sintético cubre las combinaciones de VD, planificación, señal
-    verbal, señal acústica y revisión pendiente. No es un modelo clínico: es un
-    reemplazo reproducible para que el filtro use Random Forest desde el primer
-    arranque. En producción se debe configurar ``MODELO_CLASIFICACION_RUTA``.
-    """
-    global _MODELO_RF_POR_DEFECTO
-    if _MODELO_RF_POR_DEFECTO is not None:
-        return _MODELO_RF_POR_DEFECTO
-
-    from sklearn.ensemble import RandomForestClassifier
-
-    def fila(es_vd, planificado, verbal, acustico, revision):
-        valores = {campo: 0.0 for campo in CARACTERISTICAS}
-        valores.update({
-            "f0Media": 120.0,
-            "f0Desviacion": 45.0 if acustico else 10.0,
-            "jitter": 0.05 if acustico else 0.005,
-            "f1": 700.0,
-            "f2": 1200.0,
-            "f3": 2600.0,
-            "tramasVoz": 100.0,
-            "esVD": float(es_vd),
-            # temaSuicida resume los indicadores actuales del LLM
-            # (contextoLlama.py); por eso el modelo de ejemplo se apoya en él.
-            "temaSuicida": float(verbal),
-            "ideacionActiva": float(verbal),
-            "estaPlanificado": float(planificado),
-            "requiereRevision": float(revision),
-        })
-        return [valores[campo] for campo in CARACTERISTICAS]
-
-    X, y = [], []
-    for es_vd in (False, True):
-        for planificado in (False, True):
-            for verbal in (False, True):
-                for acustico in (False, True):
-                    for revision in (False, True):
-                        X.append(fila(es_vd, planificado, verbal, acustico, revision))
-                        if es_vd or planificado or (verbal and acustico):
-                            y.append("Alto")
-                        elif verbal:
-                            y.append("Medio")
-                        elif acustico and revision:
-                            y.append("Bajo")
-                        else:
-                            y.append("sin_alerta")
-
-    modelo = RandomForestClassifier(n_estimators=100, random_state=42)
-    modelo.fit(X, y)
-    _MODELO_RF_POR_DEFECTO = modelo
-    return modelo
 
 
 class Clasificacion(Filtro):
@@ -145,7 +87,7 @@ class Clasificacion(Filtro):
 
     @property
     def modelo(self):
-        """Modelo de clasificación cargado o entrenado por el filtro."""
+        """Modelo de clasificación preentrenado cargado por el filtro."""
         return self.__modelo
 
     def process(self, data):
@@ -182,7 +124,11 @@ class Clasificacion(Filtro):
             or os.getenv("CLASIFICACION_MODELO_RUTA")
         )
         if not ruta:
-            return _entrenarRandomForestPorDefecto()
+            raise ErrorClasificacion(
+                "No se configuró el modelo de clasificación. Defina "
+                "MODELO_CLASIFICACION_RUTA con la ruta a un archivo .joblib "
+                "o entregue rutaModelo al crear el filtro."
+            )
 
         try:
             import joblib

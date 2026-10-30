@@ -1,10 +1,11 @@
 import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from unittest.mock import patch
 
-from sklearn.ensemble import RandomForestClassifier
+import joblib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -170,31 +171,47 @@ class TestClasificacion(unittest.TestCase):
 
         self.assertEqual(alerta.fragmentoConversacion, "frase relevante")
 
-    def test_modelo_por_defecto_es_random_forest(self):
+    def test_sin_modelo_ni_ruta_lanza_error(self):
         with patch.dict(os.environ, {"MODELO_CLASIFICACION_RUTA": "", "CLASIFICACION_MODELO_RUTA": ""}):
-            filtro = Clasificacion()
+            with self.assertRaises(ErrorClasificacion):
+                Clasificacion()
 
-        self.assertIsInstance(filtro.modelo, RandomForestClassifier)
+    def test_carga_modelo_preentrenado_desde_ruta_joblib(self):
+        with tempfile.TemporaryDirectory() as directorio:
+            ruta = os.path.join(directorio, "modelo.joblib")
+            joblib.dump(ModeloFalso(["Bajo"]), ruta)
 
-    def test_random_forest_por_defecto_combina_senales(self):
-        with patch.dict(os.environ, {"MODELO_CLASIFICACION_RUTA": "", "CLASIFICACION_MODELO_RUTA": ""}):
-            filtro = Clasificacion()
+            filtro = Clasificacion(rutaModelo=ruta)
+            alerta = filtro.process(datos())
 
-            verbal_solo = filtro.process(datos(temaSuicida=True, ideacionActiva=True))
-            verbal_y_acustico = datos(temaSuicida=True, ideacionActiva=True)
-            verbal_y_acustico["parametros"]["jitter"] = 0.05
-            verbal_y_acustico["parametros"]["f0Desviacion"] = 45.0
-            ambas = filtro.process(verbal_y_acustico)
+        self.assertIsInstance(filtro.modelo, ModeloFalso)
+        self.assertIsInstance(alerta, Alerta)
+        self.assertEqual(alerta.nivel, NivelAlerta.BAJO)
 
-        self.assertEqual(verbal_solo.nivel, NivelAlerta.MEDIO)
-        self.assertEqual(ambas.nivel, NivelAlerta.ALTO)
+    def test_carga_modelo_desde_variable_de_entorno(self):
+        with tempfile.TemporaryDirectory() as directorio:
+            ruta = os.path.join(directorio, "modelo.joblib")
+            joblib.dump(ModeloFalso(["Medio"]), ruta)
 
-    def test_random_forest_por_defecto_sin_senales_no_alerta(self):
-        with patch.dict(os.environ, {"MODELO_CLASIFICACION_RUTA": "", "CLASIFICACION_MODELO_RUTA": ""}):
-            filtro = Clasificacion()
+            with patch.dict(os.environ, {"MODELO_CLASIFICACION_RUTA": ruta}):
+                filtro = Clasificacion()
 
-            self.assertIsNone(filtro.process(datos()))
-            self.assertIsNone(filtro.data)
+            alerta = filtro.process(datos())
+
+        self.assertIsInstance(alerta, Alerta)
+        self.assertEqual(alerta.nivel, NivelAlerta.MEDIO)
+
+    def test_ruta_inexistente_lanza_error(self):
+        with self.assertRaises(ErrorClasificacion):
+            Clasificacion(rutaModelo="/ruta/que/no/existe/modelo.joblib")
+
+    def test_archivo_joblib_sin_predict_es_rechazado(self):
+        with tempfile.TemporaryDirectory() as directorio:
+            ruta = os.path.join(directorio, "modelo.joblib")
+            joblib.dump({"no": "es un modelo"}, ruta)
+
+            with self.assertRaises(ErrorClasificacion):
+                Clasificacion(rutaModelo=ruta)
 
     def test_modelo_que_falla_lanza_error_y_deja_data_en_none(self):
         filtro = Clasificacion(modelo=ModeloQueFalla())
