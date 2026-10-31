@@ -8,3 +8,9 @@ MediaMTX/
 MediaMTX.exe
 auto.crt
 auto.key
+
+.venv/
+venv/
+env/
+
+modelos_whisper/

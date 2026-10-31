@@ -124,12 +124,21 @@ class ConexionStreaming(Filtro):
         self.__streaming = streaming
         self.__bitacora = registroBitacora
         self.__ultimoErrorObs = None
-        self.data = None
+        self._data = None
 
     @property
     def ultimoErrorObs(self):
         """Ultimo error de OBS (None si el ultimo iniciar tuvo exito)."""
         return self.__ultimoErrorObs
+
+    @property
+    def data(self):
+        """Conexion activa (transporte vivo) o None si no hay conexion."""
+        return self._data
+
+    @data.setter
+    def data(self, valor):
+        self._data = valor
 
     def process(self, data):
         """Conecta el box indicado y guarda la referencia activa en ``data``.
