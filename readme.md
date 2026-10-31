@@ -219,7 +219,7 @@ La URL de lectura de cada box por SRT se construye como `srt://<host>:<puerto>?s
 1. Clonar el repositorio y cambiarse a la rama de desarrollo:
 
    ```bash
-   git clone https://github.com/ccampos10/PsicoCam-Deteccion.git
+   git clone [https://github.com/ccampos10/PsicoCam-Deteccion.git](https://github.com/ccampos10/PsicoCam-Deteccion.git)
    cd PsicoCam-Deteccion
    git checkout Dev
    ```
@@ -280,3 +280,53 @@ python main.py
 | librosa | 1.0.0 | Extracción de parámetros acústicos del audio. |
 
 **Software requerido:** Python 3.14, ffmpeg (con SRT), MediaMTX, MongoDB y, opcionalmente, OBS Studio.
+
+### Notas
+- La latencia se controla con el parámetro `latency` de SRT. No se usan
+  `-flags low_delay` ni `-fflags nobuffer` porque descartan el audio que llega con retraso.
+
+## Prueba de Transcripción Whisper
+
+El proyecto incluye un script de diagnóstico (`prueba_whisper.py`) que permite probar el rendimiento del motor Whisper y el filtro de preparación de audio (VAD dinámico) en tiempo real, utilizando el micrófono local de tu equipo.
+
+Este script simula el comportamiento que tendrán los *boxes* clínicos en el servidor, permitiéndote medir los tiempos de inferencia de tu GPU, el recorte de silencios y la precisión de la transcripción sin necesidad de arrancar la pipeline completa ni el servidor MediaMTX.
+
+### Uso básico
+
+Para iniciar la prueba con la configuración recomendada para hardware con buena VRAM (modelo `large`, ventanas dinámicas de ~6 segundos):
+
+```bash
+python prueba_whisper.py
+```
+
+### Parámetros disponibles
+
+Puedes ajustar el comportamiento del modelo y de las ventanas dinámicas de captura pasando los siguientes argumentos por consola:
+
+| Argumento | Descripción | Valor por defecto |
+| :--- | :--- | :--- |
+| `--modelo` | Variante del modelo Whisper a cargar (`large`, `turbo`, `base`, `small`, etc.). | `large` |
+| `--ventana` | Duración objetivo de la ventana de audio (en segundos). | `6.0` |
+| `--min-ventana` | Tiempo mínimo (en segundos) antes de que el filtro busque una pausa para cortar el bloque. | `4.0` |
+| `--max-ventana` | Límite máximo (en segundos) de habla continua antes de forzar un corte en un valle acústico. | `10.0` |
+| `--idioma` | Código del idioma esperado para la transcripción. | `es` |
+
+### Ejemplos de ejecución
+
+**1. Prueba de alta velocidad (Modelo Turbo):**
+El modelo `turbo` (`large-v3-turbo`) utiliza el mismo codificador que el modelo `large` pero reduce drásticamente las capas del decodificador. Ideal para obtener tiempos de inferencia menores a 1.5s en GPUs de gama de entrada o media, manteniendo casi la misma precisión.
+```bash
+python prueba_whisper.py --modelo turbo
+```
+
+**2. Prueba de alta reactividad (Ventanas cortas):**
+Fuerza al VAD a procesar la voz en ráfagas más cortas. Útil para medir la sobrecarga de tu GPU al recibir inferencias con mayor frecuencia. Toma en cuenta que ventanas más cortas generan mayor tiempo total de procesamiento.
+```bash
+python prueba_whisper.py --ventana 4.0 --min-ventana 2.0 --max-ventana 6.0
+```
+
+**3. Prueba en otro idioma:**
+Si necesitas evaluar el desempeño de la inferencia forzando a Whisper a transcribir en inglés.
+```bash
+python prueba_whisper.py --idioma en
+```

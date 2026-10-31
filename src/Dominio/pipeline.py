@@ -5,16 +5,21 @@ from src.Dominio.debug import Debug
 from src.Adaptadores.BitacoraMongo import BitacoraMongo
 
 # Remplazar por los scripts en donde se implementa cada filtro
-from src.Dominio.Filtros.ConexionStreaming import ConexionStreaming, crearObsStreaming, crearMediaMTXStreaming
-from src.Dominio.Filtros.ObtenerAudio import ObtenerAudio
-from src.Dominio.Filtros.filtro import Filtro as Diarizacion
-from src.Dominio.Filtros.filtro import Filtro as Transcripcion
-from src.Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
-from src.Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
-from src.Dominio.Filtros.filtro import Filtro as Llama
-from src.Dominio.Filtros.filtro import Filtro as Clasificacion
-# Remplazar por el adaptador de correo
-from src.Interfaces.INotificacion import INotificacion
+from Dominio.Filtros.ConexionStreaming import ConexionStreaming
+from Dominio.Filtros.ObtenerAudio import ObtenerAudio
+from Dominio.Filtros.PrepararAudio import PrepararAudio
+from Dominio.Filtros.TranscribirAudio import TranscribirAudio
+from Dominio.Filtros.filtro import Filtro as Diarizacion
+from Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
+from Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
+from Dominio.Filtros.filtro import Filtro as Llama
+from Dominio.Filtros.filtro import Filtro as Clasificacion
+from Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
+
+from Adaptadores.CorreoAdaptador import CorreoAdaptador
+from Dominio.configuracionCorreo import cargarConfiguracionCorreo
+from Interfaces.INotificacion import INotificacion
+
 
 class Pipeline:
     def __init__(self, nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
@@ -26,7 +31,7 @@ class Pipeline:
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
-        return not self.__stop_event.is_set()
+        return self.__stop_event is None or not self.__stop_event.is_set()
 
     @staticmethod
     def init(nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
@@ -56,76 +61,86 @@ class Pipeline:
         Indagar en como obtener el flujo de audio y video, hay que crear fragmentos de x segundos, o se puede trabajar con ellos en streaming.
         Es necesario generar una cola de procesamiento??
         """
+        # Iniciar transmision y filtros con estado una sola vez por sesion del box
+        conexionStreaming = ConexionStreaming()
+        obtenerAudio = ObtenerAudio()
+        prepararAudio = PrepararAudio()
+        transcribirAudio = TranscribirAudio()
 
-        self.__obs = crearObsStreaming(self.__bitacora)
-        self.__streaming = crearMediaMTXStreaming(registroBitacora=self.__bitacora)
+        conexionStreaming.process(self.__nBox)
+        # conexionStreaming.data # Obtiene el objeto que hace referencia a la transmision
 
-        # Iniciar transmision
-        transmision = ConexionStreaming(obs=self.__obs, streaming=self.__streaming, registroBitacora=self.__bitacora)
-        res = transmision.process(self.__nBox)
-        if not res:
-            Debug.info(f"Pipeline-{self.__nBox}", "No se pudo iniciar la transmicion", Debug.error())
-            return
-        else:
-            Debug.info(f"Pipeline-{self.__nBox}", "Transmicion iniciada")
-        # transmision.data # Obtiene el objeto que hace referencia a la transmicion
+        # Obtener canal de audio
+        obtenerAudio.process(conexionStreaming.data)
+        # obtenerAudio.data # Obtiene el objeto que hace referencia al audio en streaming
 
         while self.__continuar():
-            # Obtener canal de audio
-            audio = ObtenerAudio()
-            audio.process(transmision.data)
-            # audio.data # Obtiene el objeto que hace referencia al audio en streaming
+            if obtenerAudio.data is None:
+                conexionStreaming.process(self.__nBox)
+                obtenerAudio.process(conexionStreaming.data)
+                if obtenerAudio.data is None:
+                    break
 
-            # # Realizar la diarizacion
-            # diarizacion = Diarizacion()
-            # diarizacion.process(audio.data)
-            # # diarizacion.data # Obtiene el objeto que hace referencia a la diarizacion
+            # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
+            prepararAudio.process(obtenerAudio.data)
+            # prepararAudio.data # Obtiene el AudioPreparado listo para transcripcion, diarizacion y acustica
 
-            # # Realizar la transcripción
-            # transcripcion = Transcripcion()
-            # transcripcion.process(audio.data)
-            # # transcripcion.data # Obtiene el objeto que hace referencia a la transcripción
+            if prepararAudio.data is None:
+                continue
 
-            # Obtener parametros acusticos
+            # Si el bloque completo es silencio, se evita ejecutar diarizacion, transcripcion y LLM
+            if prepararAudio.data.esSilencio:
+                continue
+
+            # Realizar la diarizacion sobre el mismo bloque AudioPreparado
+            diarizacion = Diarizacion()
+            diarizacion.process(prepararAudio.data)
+            # diarizacion.data # Obtiene el objeto que hace referencia a la diarizacion
+
+            # Realizar la transcripcion
+            transcribirAudio.process(prepararAudio.data)
+            # transcribirAudio.data # Obtiene la lista de SegmentoTranscripcion
+
+            # Obtener parametros acusticos sobre el mismo bloque AudioPreparado
             parametrosAcusticos = ParametrosAcusticos()
-            parametrosAcusticos.process(audio.data)
-            Debug.info(f"Pipeline-{self.__nBox}", parametrosAcusticos.data)
+            parametrosAcusticos.process(prepararAudio.data)
             # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los parametros acusticos
 
-            # # Combina la diarizacion con la transcripción
-            # diarizacionYTranscripcion = DiarizacionYTranscripcion()
-            # diarizacionYTranscripcion.process(diarizacion.data, transcripcion.data)
-            # # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los datos combinados
+            # Combina la diarizacion con la transcripcion
+            diarizacionYTranscripcion = DiarizacionYTranscripcion()
+            diarizacionYTranscripcion.process(diarizacion.data, transcribirAudio.data)
+            # diarizacionYTranscripcion.data # Obtiene el objeto que hace referencia a los datos combinados
 
-            # # Obtener el contexto de la conversacion
-            # modeloLLM = Llama(diarizacionYTranscripcion.data)
-            # modeloLLM.process()
-            # """
-            # modeloLLM.data
-            # Se espera una estructura parecida a:
-            # {
-            #     identificado: VD o RS o nada
-            #     fragmentoDeInteres: Fragmento de la conversacion en string
-            #     # en caso de RS
-            #     nivelPlanificacion: Alto o Medio o Bajo
+            # Obtener el contexto de la conversacion
+            modeloLLM = Llama(diarizacionYTranscripcion.data)
+            modeloLLM.process()
+            """
+            modeloLLM.data
+            Se espera una estructura parecida a:
+            {
+                identificado: VD o RS o nada
+                fragmentoDeInteres: Fragmento de la conversacion en string
+                # en caso de RS
+                nivelPlanificacion: Alto o Medio o Bajo
+            }
+            """
+            # Aplicar el modelo de clasificacion
+            modeloClasificacion = Clasificacion()
+            modeloClasificacion.process(modeloLLM.data, parametrosAcusticos.data, self.__supervisor)
+            """
+            modeloClasificacion.data
+            Se espera una estructura parecida a:
+            {
+                existeAlerta: True o False
+                alerta: instancia de Alerta
+            }
+            """
+            alerta_a_notificar = (
+                modeloClasificacion.data.alerta
+                if getattr(modeloClasificacion.data, "existeAlerta", False)
+                else None
+            )
 
-            # }
-            # """
-
-            # # Aplicar el modelo de clasificacion
-            # modeloClasificacion = Clasificacion()
-            # modeloClasificacion.process(modeloLLM.data, parametrosAcusticos.data, self.__supervisor)
-            # """
-            # modeloClasificacion.data
-            # Se espera una estructura parecida a:
-            # {
-            #     existeAlerta: True o False
-            #     alerta: instancia de Alerta
-            # }
-            # """
-            # if modeloClasificacion.data.existeAlerta:
-            #     correo = INotificacion()
-            #     correo.send(modeloClasificacion.data.alerta)
-            Debug.print(self.__stop_event.is_set())
-        self.stop()
-
+            # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
+            filtroNotificacion = FiltroNotificacion(self.__obtenerNotificador())
+            filtroNotificacion.process(alerta_a_notificar)
