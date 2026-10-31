@@ -4,12 +4,14 @@ from Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from Dominio.Filtros.PrepararAudio import PrepararAudio
 from Dominio.Filtros.TranscribirAudio import TranscribirAudio
 from Dominio.Filtros.filtro import Filtro as Diarizacion
-from Dominio.Filtros.filtro import Filtro as ParametrosAcusticos
+from Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
 from Dominio.Filtros.filtro import Filtro as DiarizacionYTranscripcion
 from Dominio.Filtros.filtro import Filtro as Llama
 from Dominio.Filtros.filtro import Filtro as Clasificacion
+from Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 
-# Remplazar por el adaptador de correo
+from Adaptadores.CorreoAdaptador import CorreoAdaptador
+from Dominio.configuracionCorreo import cargarConfiguracionCorreo
 from Interfaces.INotificacion import INotificacion
 
 
@@ -117,6 +119,12 @@ class Pipeline:
                 alerta: instancia de Alerta
             }
             """
-            if modeloClasificacion.data.existeAlerta:
-                correo = INotificacion()
-                correo.send(modeloClasificacion.data.alerta)
+            alerta_a_notificar = (
+                modeloClasificacion.data.alerta
+                if getattr(modeloClasificacion.data, "existeAlerta", False)
+                else None
+            )
+
+            # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
+            filtroNotificacion = FiltroNotificacion(self.__obtenerNotificador())
+            filtroNotificacion.process(alerta_a_notificar)
