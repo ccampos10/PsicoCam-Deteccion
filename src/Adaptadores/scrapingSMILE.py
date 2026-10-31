@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 
 from src.Interfaces.IHorarioClinico import IHorarioClinico
 from src.entidades.SesionClinica import SesionClinica
+from src.Adaptadores.usuariosSQLite import UsuariosSQLite
 from src.Dominio.debug import Debug
 
 class ScrapingSMILE(IHorarioClinico):
@@ -20,6 +21,7 @@ class ScrapingSMILE(IHorarioClinico):
         self.__password = password or os.getenv("SMILE_PASSWORD")
         self.__cookie = ""
         self.__urlBase = urlBase or os.getenv("SMILE_URL_BASE")
+        self.__usrSQL = UsuariosSQLite()
 
         if self.__proxy:
             try:
@@ -149,7 +151,13 @@ class ScrapingSMILE(IHorarioClinico):
             raise Exception(msg)
 
     def __obtenerMail(self, nombreDocente: str):
-        return nombreDocente.replace(' ', '.') + "@gmail.com"
+        correo = None
+        try:
+            nombreLimpio = ' '.join(nombreDocente.strip().split())
+            correo = self.__usrSQL.obtenerCorreo(nombreLimpio)
+        except:
+            Debug.info("ScrapingSMILE", f"No se puedo obtener el correo de '{nombreDocente}'", Debug.warning())
+        return correo
 
     def obtenerHorarioDiario(self, segundoIntento: bool = False) -> list[SesionClinica]:
         # res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "clinica": 1, "fecha1": "2026-10-19", "fecha2": "2026-10-19", "codigomedico": 0})
