@@ -25,7 +25,7 @@ class ScrapingSMILE(IHorarioClinico):
 
         if self.__proxy:
             try:
-                if not os.getenv("SMILE_CLAVE_PRIVADA"):
+                if not os.getenv("SMILE_CLAVE_PRIVADA") and not rutaClavePrivada:
                     msg = "No se encontro la ruta de la clave privada"
                     Debug.info("ScrapingSMILE", msg, Debug.error())
                     raise Exception(msg)
@@ -111,7 +111,7 @@ class ScrapingSMILE(IHorarioClinico):
         except requests.exceptions.Timeout:
             res = None
 
-        if not res:
+        if res is None:
             msg = "El servidor no respondio a tiempo"
             Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
@@ -183,7 +183,7 @@ class ScrapingSMILE(IHorarioClinico):
                 return agenda
             for tr in cuerpoTabla.select("tr"):
                 list_td = tr.select("td")
-                if len(list_td < 7):
+                if len(list_td) < 7:
                     Debug.info("ScrapingSMILE", "La tabla tiene menos de 7 columnas, se omitió un registro.", Debug.warning())
                     continue
 

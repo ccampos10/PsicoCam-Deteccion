@@ -41,53 +41,6 @@ def crearMediaMTXStreaming(configuracionesMediaMTX: dict = None,
                              registroBitacora=registroBitacora,
                              opciones=opcionesMediaMTX)
 
-
-def crearAdaptadoresStreaming(configuracionesObs: dict = None,
-                              configuracionesMediaMTX: dict = None,
-                              opcionesMediaMTX=None,
-                              registroBitacora=None,
-                              creadorObs=None,
-                              creadorStreaming=None):
-    """Crea las instancias de OBS y MediaMTX con todos sus datos de configuracion.
-
-    Si no se reciben configuraciones, se cargan desde las variables de entorno
-    (.env): OBS_BOX<n>_HOST/PUERTO/PASSWORD y MEDIAMTX_HOST/CANAL_*/... .
-    Devuelve la tupla (obs, streaming) lista para operar.
-
-    El pipeline no debe armar estos adaptadores por su cuenta: debe usar esta
-    funcion (o ``crearConexionStreaming``) para no conocer el detalle.
-    """
-    obs = crearObsStreaming(configuracionesObs, registroBitacora,
-                            creador=creadorObs)
-    streaming = crearMediaMTXStreaming(configuracionesMediaMTX,
-                                       opcionesMediaMTX, registroBitacora,
-                                       creador=creadorStreaming)
-    return obs, streaming
-
-
-def crearConexionStreaming(configuracionesObs: dict = None,
-                           configuracionesMediaMTX: dict = None,
-                           opcionesMediaMTX=None,
-                           registroBitacora=None,
-                           creadorObs=None,
-                           creadorStreaming=None):
-    """Fabrica del filtro listo para el pipeline.
-
-    El pipeline solo hace::
-
-        filtro = crearConexionStreaming()
-        filtro.process(nBox)
-
-    sin construir ni conocer los adaptadores de OBS/MediaMTX.
-    """
-    return ConexionStreaming(configuracionesObs=configuracionesObs,
-                             configuracionesMediaMTX=configuracionesMediaMTX,
-                             opcionesMediaMTX=opcionesMediaMTX,
-                             registroBitacora=registroBitacora,
-                             creadorObs=creadorObs,
-                             creadorStreaming=creadorStreaming)
-
-
 class ConexionStreaming(Filtro):
     """Filtro que gestiona la conexion de transmision de un box.
 

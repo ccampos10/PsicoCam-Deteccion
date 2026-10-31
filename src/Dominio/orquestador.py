@@ -12,7 +12,7 @@ from src.Dominio.gestorProcesos import GestorProcesos
 from src.Dominio.startMediaMTX import MediaMTX
 
 class Orquestador:
-    def __init__(self, boxs_controlados: list):
+    def __init__(self, boxs_controlados: list, adaptador_clinico=None, adaptador_operativo=None, bitacora=None):
         self.__boxs_controlados = boxs_controlados
         self.__inicio_operaciones: datetime = None
         self.__fin_operaciones: datetime = None
@@ -20,10 +20,10 @@ class Orquestador:
         self.__sesiones_activas: list[SesionClinica] = []
 
         
-        self.__bitacora = BitacoraMongo()
+        self.__bitacora = bitacora or BitacoraMongo()
         # self.__adaptador_clinico = ScrapingSMILE()
-        self.__adaptador_clinico = MockHorarioClinico()
-        self.__adaptador_operativo = HorarioOpMongo()
+        self.__adaptador_clinico = adaptador_clinico or MockHorarioClinico()
+        self.__adaptador_operativo = adaptador_operativo or HorarioOpMongo()
         self.__gestorProcesos = GestorProcesos(registroBitacora=self.__bitacora)
 
         self.__mediamtx = MediaMTX()
