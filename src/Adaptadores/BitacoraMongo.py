@@ -4,7 +4,7 @@ from datetime import datetime
 from bson import ObjectId
 from pymongo import MongoClient
 
-from Interfaces.IRegistroBitacora import IRegistroBitacora
+from src.Interfaces.IRegistroBitacora import IRegistroBitacora
 
 
 class BitacoraMongo(IRegistroBitacora):

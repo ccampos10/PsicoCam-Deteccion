@@ -1,3 +1,9 @@
+import time
+import atexit
+from src.Dominio.debug import Debug
+
+from src.Adaptadores.BitacoraMongo import BitacoraMongo
+
 # Remplazar por los scripts en donde se implementa cada filtro
 from Dominio.Filtros.ConexionStreaming import ConexionStreaming
 from Dominio.Filtros.ObtenerAudio import ObtenerAudio
@@ -20,11 +26,18 @@ class Pipeline:
         self.__nBox = nBox
         self.__supervisor = supervisor
         self.__stop_event = stop_event
+        self.__bitacora = BitacoraMongo()
         self.__notificador = notificador
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
         return self.__stop_event is None or not self.__stop_event.is_set()
+
+    @staticmethod
+    def init(nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
+        pl = Pipeline(nBox, supervisor, stop_event, notificador)
+        atexit.register(pl.stop)
+        pl.start()
 
     def __obtenerNotificador(self) -> INotificacion:
         if self.__notificador is not None:
@@ -35,10 +48,13 @@ class Pipeline:
         self.__notificador = CorreoAdaptador(configuracion)
         return self.__notificador
 
-    @staticmethod
-    def init(nBox: int, supervisor: str, stop_event, notificador: INotificacion = None):
-        pl = Pipeline(nBox, supervisor, stop_event, notificador)
-        pl.start()
+    def stop(self):
+        Debug.info(f"Pipeline-{self.__nBox}", "Deteniendo proceso...")
+        if self.__obs:
+            self.__obs.detener(self.__nBox)
+        time.sleep(5)
+        if self.__streaming:
+            self.__streaming.detener()
 
     def start(self):
         """

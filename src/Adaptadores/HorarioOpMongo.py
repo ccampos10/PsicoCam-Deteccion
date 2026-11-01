@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pymongo import MongoClient
 
-from Interfaces.IHorarioOperacion import IHorarioOperacion
+from src.Interfaces.IHorarioOperacion import IHorarioOperacion
 
 # Consultar el horario de operación desde MongoDB.
 class HorarioOpMongo(IHorarioOperacion):

@@ -1,7 +1,7 @@
 import os
 
-from entidades.ConfiguracionBoxMediaMTX import ConfiguracionBoxMediaMTX, ProtocoloMediaMTX
-from entidades.OpcionesMediaMTX import OpcionesMediaMTX
+from src.entidades.ConfiguracionBoxMediaMTX import ConfiguracionBoxMediaMTX, ProtocoloMediaMTX
+from src.entidades.OpcionesMediaMTX import OpcionesMediaMTX
 
 CANTIDAD_BOXES = 5
 
