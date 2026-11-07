@@ -1,9 +1,8 @@
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from src.entidades.SesionClinica import SesionClinica
 from src.Dominio.debug import Debug
 from src.entidades.SystemInfo import SystemInfo, NivelError
-
 from src.Adaptadores.scrapingSMILE import ScrapingSMILE
 from src.Adaptadores.MockHorarioClinico import MockHorarioClinico
 from src.Adaptadores.HorarioOpMongo import HorarioOpMongo
@@ -11,72 +10,129 @@ from src.Adaptadores.BitacoraMongo import BitacoraMongo
 from src.Dominio.gestorProcesos import GestorProcesos
 from src.Dominio.startMediaMTX import MediaMTX
 
+
 class Orquestador:
-    def __init__(self, boxs_controlados: list, adaptador_clinico=None, adaptador_operativo=None, bitacora=None):
-        self.__boxs_controlados = boxs_controlados
+    def __init__(
+        self,
+        boxs_controlados: list,
+        adaptador_clinico=None,
+        adaptador_operativo=None,
+        bitacora=None,
+        gestor_procesos=None,
+        mediamtx=None,
+    ):
+        self.__boxs_controlados = list(boxs_controlados)
         self.__inicio_operaciones: datetime = None
         self.__fin_operaciones: datetime = None
         self.__cola_programada: list[tuple[datetime, list[SesionClinica]]] = []
         self.__sesiones_activas: list[SesionClinica] = []
+        self.__sesiones_evaluadas: set[tuple] = set()
 
-        
         self.__bitacora = bitacora or BitacoraMongo()
         # self.__adaptador_clinico = ScrapingSMILE()
         self.__adaptador_clinico = adaptador_clinico or MockHorarioClinico()
         self.__adaptador_operativo = adaptador_operativo or HorarioOpMongo()
-        self.__gestorProcesos = GestorProcesos(registroBitacora=self.__bitacora)
-
-        self.__mediamtx = MediaMTX()
+        self.__gestorProcesos = gestor_procesos or GestorProcesos(registroBitacora=self.__bitacora)
+        self.__mediamtx = mediamtx or MediaMTX()
         try:
             self.__mediamtx.iniciarMediaMTX()
         except Exception as e:
             self.__bitacora.registrar(e)
-            Debug.info("Orquestador", e.descripcion, Debug.error())
+            Debug.info("Orquestador", getattr(e, "descripcion", str(e)), Debug.error())
             exit()
 
-    def iniciarProceso(self, nBox: int, supervisor: str):
+    @staticmethod
+    def __clave_sesion(sesion: SesionClinica) -> tuple:
+        return (
+            sesion.nBox,
+            sesion.horaInicio,
+            sesion.horaTermino,
+            sesion.supervisorEmail,
+            sesion.nCita,
+        )
+
+    def iniciarProceso(self, nBox: int, supervisor: str) -> bool:
         Debug.info("Orquestador", f"Iniciando proceso para el BOX {nBox}")
-        try: 
+        try:
             self.__gestorProcesos.iniciar_proceso(nBox, supervisor)
-        except Exception as e:
-            pass
+            return True
+        except Exception:
+            return False
 
     def detenerProceso(self, nBox: int):
         Debug.info("Orquestador", f"Deteniendo proceso para el BOX {nBox}")
         self.__gestorProcesos.detener_proceso(nBox)
 
+    def __configurar_horario_operacion(self):
+        ahora = datetime.now()
+        try:
+            inicio, fin = self.__adaptador_operativo.obtenerHorario()
+            Debug.info("Orquestador", f"Operaciones definidas desde {inicio} hasta {fin}")
+        except Exception as e:
+            msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
+            self.__bitacora.registrar(msg)
+            Debug.info("Orquestador", str(e), Debug.error())
+            Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
+            inicio = ahora.replace(hour=9, minute=0, second=0, microsecond=0)
+            fin = ahora.replace(hour=22, minute=0, second=0, microsecond=0)
+
+        # Si el horario devuelto o el fallback ya terminó respecto a la hora actual,
+        # desplazar al día siguiente para evitar bucles infinitos al cierre de jornada.
+        if fin <= inicio:
+            fin = inicio + timedelta(hours=13)
+        while fin <= ahora:
+            inicio += timedelta(days=1)
+            fin += timedelta(days=1)
+
+        self.__inicio_operaciones = inicio
+        self.__fin_operaciones = fin
+
     def __actualizar_programacion(self, horarios: list[SesionClinica] = None) -> list:
         if horarios is None:
-           horarios = self.__adaptador_clinico.obtenerHorarioDiario()
-
+            horarios = self.__adaptador_clinico.obtenerHorarioDiario()
         if horarios is None:
             return None
 
-        sesiones_por_hora: dict[datetime,list[SesionClinica]] = {}
+        ahora = datetime.now()
+        claves_activas = {self.__clave_sesion(s) for s in self.__sesiones_activas}
+        sesiones_por_hora: dict[datetime, list[SesionClinica]] = {}
+
         for sesion in horarios:
+            # Filtrar boxes que no están bajo control de este orquestador
+            if sesion.nBox not in self.__boxs_controlados:
+                continue
+            # Filtrar sesiones con duración inválida (<= 0) o que ya terminaron
+            if sesion.horaTermino <= sesion.horaInicio or sesion.horaTermino <= ahora:
+                continue
+            # Filtrar sesiones que inician fuera del horario de operación actual
+            if self.__fin_operaciones and sesion.horaInicio >= self.__fin_operaciones:
+                continue
+            # Evitar reprogramar sesiones que ya están activas o ya fueron evaluadas hoy
+            clave = self.__clave_sesion(sesion)
+            if clave in claves_activas or clave in self.__sesiones_evaluadas:
+                continue
+
             if sesion.horaInicio not in sesiones_por_hora:
                 sesiones_por_hora[sesion.horaInicio] = []
             sesiones_por_hora[sesion.horaInicio].append(sesion)
 
-        ahora = datetime.now()
         self.__cola_programada = [
             (hora, sesiones) for hora, sesiones in sorted(sesiones_por_hora.items())
-            if hora > ahora
         ]
-
         return self.__cola_programada
 
     def __encender_todos_los_boxes(self):
-        Debug.info("Orquestador", "Encendiendo todos los boxes...",Debug.warning())
+        Debug.info("Orquestador", "Encendiendo todos los boxes...", Debug.warning())
         Debug.info("Orquestador", "Hay que modificar la logica de encender todos los boxes. Recordatorio!!!", Debug.error())
         self.__gestorProcesos.detener_todos()
         self.__sesiones_activas.clear()
 
+        ahora = datetime.now()
         for box in self.__boxs_controlados:
-            self.iniciarProceso(box, "emergencia")
-            sesion_emergencia = SesionClinica(datetime.now(), self.__fin_operaciones, box, "emergencia")
-            self.__sesiones_activas.append(sesion_emergencia)
-        
+            if self.iniciarProceso(box, "emergencia"):
+                sesion_emergencia = SesionClinica(ahora, self.__fin_operaciones, box, "emergencia")
+                self.__sesiones_activas.append(sesion_emergencia)
+
         self.__cola_programada = []
 
     def parar(self):
@@ -84,18 +140,15 @@ class Orquestador:
         self.__mediamtx.detener()
 
     def ejecutar(self):
-        try:
-            self.__inicio_operaciones, self.__fin_operaciones = self.__adaptador_operativo.obtenerHorario()
-            Debug.info("Orquestador", f"Operaciones definidas desde {self.__inicio_operaciones} hasta {self.__fin_operaciones}")
-        except Exception as e:
-            msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-            self.__bitacora.registrar(msg)
-            Debug.info("Orquestador", str(e), Debug.error())
-            Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
-            self.__inicio_operaciones = datetime.now().replace(hour=1, minute=0, second=0, microsecond=0)
-            self.__fin_operaciones = datetime.now().replace(hour=22, minute=0, second=0, microsecond=0)
+        self.__configurar_horario_operacion()
 
-        # Obtener Horario de las sesiones
+        # Si aún no inicia la jornada, esperar antes de consultar la programación del día
+        ahora = datetime.now()
+        if ahora < self.__inicio_operaciones:
+            tiempo_para_inicio = (self.__inicio_operaciones - ahora).total_seconds()
+            if tiempo_para_inicio > 0:
+                time.sleep(tiempo_para_inicio)
+
         try:
             self.__actualizar_programacion()
         except Exception as e:
@@ -106,35 +159,27 @@ class Orquestador:
         while True:
             ahora = datetime.now()
 
-            # Esperar hasta iniciar operacion
+            # Esperar hasta iniciar operación
             if ahora < self.__inicio_operaciones:
                 tiempo_para_inicio = (self.__inicio_operaciones - ahora).total_seconds()
                 if tiempo_para_inicio > 0:
                     time.sleep(tiempo_para_inicio)
+                continue
 
-            # Finalizacion del horario de operacion
+            # Finalización del horario de operación
             if ahora >= self.__fin_operaciones:
                 Debug.info("Orquestador", "Fin de operaciones. Deteniendo procesos activos...")
                 self.__gestorProcesos.detener_todos()
                 self.__sesiones_activas.clear()
                 self.__cola_programada.clear()
+                self.__sesiones_evaluadas.clear()
 
-                try:
-                    self.__inicio_operaciones, self.__fin_operaciones = self.__adaptador_operativo.obtenerHorario()
-                    Debug.info("Orquestador", f"Operaciones definidas desde {self.__inicio_operaciones} hasta {self.__fin_operaciones}")
-                except Exception as e:
-                    msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
-                    Debug.info("Orquestador", str(e), Debug.error())
-                    Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
-                    self.__inicio_operaciones = datetime.now().replace(hour=1, minute=0, second=0, microsecond=0)
-                    self.__fin_operaciones = datetime.now().replace(hour=22, minute=0, second=0, microsecond=0)
-                
+                self.__configurar_horario_operacion()
+
                 tiempo_para_inicio = (self.__inicio_operaciones - datetime.now()).total_seconds()
                 if tiempo_para_inicio > 0:
                     time.sleep(tiempo_para_inicio)
 
-                # Obtener Horario de las sesiones
                 Debug.info("Orquestador", "Iniciando nuevo dia de operaciones...")
                 try:
                     self.__actualizar_programacion()
@@ -142,17 +187,21 @@ class Orquestador:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
                     self.__bitacora.registrar(msg)
                     self.__encender_todos_los_boxes()
+                continue
 
-            # Detener sesiones que ya terminaro
+            # Detener sesiones que ya terminaron
             for sesion in list(self.__sesiones_activas):
                 if ahora >= sesion.horaTermino:
                     self.detenerProceso(sesion.nBox)
                     self.__sesiones_activas.remove(sesion)
 
-            # Iniciar una sesion
+            # Iniciar sesiones cuya hora programada ya llegó (o sesiones en curso detectadas)
             if self.__cola_programada and (self.__cola_programada[0][0] - datetime.now()).total_seconds() <= 0:
-                proxima_hora, sesiones_proximas = self.__cola_programada[0]
+                proxima_hora, sesiones_proximas = self.__cola_programada.pop(0)
                 Debug.info("Orquestador", f"Llego la hora programada ({proxima_hora}). Verificando estado...")
+
+                for sesion_prog in sesiones_proximas:
+                    self.__sesiones_evaluadas.add(self.__clave_sesion(sesion_prog))
 
                 try:
                     sesiones_a_iniciar = [
@@ -168,8 +217,20 @@ class Orquestador:
                 if sesiones_a_iniciar:
                     Debug.info("Orquestador", f"Confirmadas {len(sesiones_a_iniciar)} sesion(es) vigente(s).")
                     for sesion in sesiones_a_iniciar:
-                        self.iniciarProceso(sesion.nBox, sesion.supervisorEmail)
-                        self.__sesiones_activas.append(sesion)
+                        # Si el box ya tiene una sesión activa solapada, detenerla primero
+                        # para que el nuevo proceso asigne el supervisor correcto y no colisione.
+                        for activa in list(self.__sesiones_activas):
+                            if activa.nBox == sesion.nBox:
+                                Debug.info(
+                                    "Orquestador",
+                                    f"Reemplazando sesion activa solapada en BOX {sesion.nBox}",
+                                    Debug.warning(),
+                                )
+                                self.detenerProceso(activa.nBox)
+                                self.__sesiones_activas.remove(activa)
+
+                        if self.iniciarProceso(sesion.nBox, sesion.supervisorEmail):
+                            self.__sesiones_activas.append(sesion)
                 else:
                     Debug.info("Orquestador", "La(s) sesion(es) fueron cancelada(s).")
 
@@ -179,30 +240,30 @@ class Orquestador:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
                     self.__bitacora.registrar(msg)
                     self.__encender_todos_los_boxes()
-                
+
                 continue
 
             ahora = datetime.now()
 
-            # Obtener el tiempo faltante para la proxima sesion
-            tiempo_para_inicio = float('inf')
+            # Obtener el tiempo faltante para la próxima sesión
+            tiempo_para_inicio = float("inf")
             if self.__cola_programada:
-                proxima_hora, sesiones_proximas = self.__cola_programada[0]
-                tiempo_para_inicio = (proxima_hora - ahora).total_seconds()
+                proxima_hora, _ = self.__cola_programada[0]
+                tiempo_para_inicio = max(0.0, (proxima_hora - ahora).total_seconds())
 
-            # Obtener el tiempo faltante para terminar la proxima sesion acctiva
-            tiempo_para_termino = float('inf')
+            # Obtener el tiempo faltante para terminar la próxima sesión activa
+            tiempo_para_termino = float("inf")
             if self.__sesiones_activas:
                 proximo_termino = min(s.horaTermino for s in self.__sesiones_activas)
-                tiempo_para_termino = (proximo_termino - ahora).total_seconds()
+                tiempo_para_termino = max(0.0, (proximo_termino - ahora).total_seconds())
 
             tiempo_restante = min(tiempo_para_inicio, tiempo_para_termino)
 
-            # Caso; no se encontro una hora para programar o terminar
-            if tiempo_restante == float('inf'):
+            # no quedan sesiones programadas ni activas en el día
+            if tiempo_restante == float("inf"):
                 tiempo_a_fin = (self.__fin_operaciones - datetime.now()).total_seconds()
                 if tiempo_a_fin > 0:
-                    time.sleep(tiempo_a_fin) 
+                    time.sleep(tiempo_a_fin)
                 continue
 
             if tiempo_restante > 0:
