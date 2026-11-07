@@ -101,7 +101,7 @@ El flujo es el siguiente:
 | Parámetros acústicos | `parametrosAcusticos.py` | Características acústicas del audio. |
 | Diarización + Transcripción | Por implementar | Conversación transcrita y separada por hablante. |
 | Contexto verbal (LLM) | Por implementar | Si se identifica RS o VD, el fragmento de interés y, en caso de RS, el nivel de planificación. |
-| Clasificación | Por implementar | Si existe alerta, su tipo (RS o VD) y su nivel de urgencia (rojo, amarillo o verde). |
+| Clasificación | `clasificacion.py` | Si existe alerta, su tipo (RS o VD) y su nivel de urgencia (rojo, amarillo o verde). |
 | Notificación | `CorreoAdaptador.py` (puerto `INotificacion`) | Envío de la alerta por correo. |
 
 **Criterio de clasificación:** si en la conversación se habla de una vulneración de derechos, o de una acción suicida ya planificada, se genera una alerta roja. En los demás casos, un modelo de clasificación preentrenado usa el contexto verbal y los parámetros acústicos para determinar si existe una alerta y su nivel.
@@ -211,6 +211,14 @@ El documento de horario de operación debe contener los campos `horaInicio` y `h
 | `SMTP_USER` | Usuario SMTP. | - |
 | `SMTP_PASSWORD` | Contraseña SMTP. | - |
 | `SMTP_FROM` | Remitente que se muestra. Si se omite, se usa `SMTP_USER`. | - |
+
+**Clasificación de alertas**
+
+| Variable | Descripción | Ejemplo |
+| --- | --- | --- |
+| `MODELO_CLASIFICACION_RUTA` | Ruta obligatoria al modelo preentrenado guardado con `joblib`. El filtro no entrena modelos en tiempo de ejecución. | `./modelos/clasificacion.joblib` |
+
+El modelo debe haberse entrenado con el vector de características en el orden definido en `clasificacion.py` y exponer `predict(X)`.
 
 La URL de lectura de cada box por SRT se construye como `srt://<host>:<puerto>?streamid=read:<canal>&mode=caller&latency=<microsegundos>`.
 
