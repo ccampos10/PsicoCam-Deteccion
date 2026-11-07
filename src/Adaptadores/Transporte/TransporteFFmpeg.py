@@ -5,9 +5,9 @@ import subprocess
 import threading
 import time
 
-from Interfaces.ITransporteAudiovisual import ITransporteAudiovisual, ErrorTransporte
-from entidades.ConfiguracionBoxMediaMTX import ProtocoloMediaMTX
-from entidades.TramaAudiovisual import TramaAudiovisual
+from src.Interfaces.ITransporteAudiovisual import ITransporteAudiovisual, ErrorTransporte
+from src.entidades.ConfiguracionBoxMediaMTX import ProtocoloMediaMTX
+from src.entidades.TramaAudiovisual import TramaAudiovisual
 
 PROTOCOLOS_FFMPEG = (ProtocoloMediaMTX.SRT, ProtocoloMediaMTX.RTSP)
 opcionesTimeoutVerificacion = 10

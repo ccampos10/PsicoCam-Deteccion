@@ -3,28 +3,35 @@ from datetime import datetime
 import ipaddress
 import re
 import socket
-
 from concurrent.futures import ThreadPoolExecutor
-from Interfaces.IStreaming import IStreaming
-from Interfaces.IRegistroBitacora import IRegistroBitacora
-from entidades.SystemInfo import SystemInfo, NivelError
-from entidades.ConfiguracionBoxOBS import ConfiguracionBoxOBS
+
+from src.Dominio.debug import Debug
+
+from src.Interfaces.IStreaming import IStreaming
+from src.Interfaces.IRegistroBitacora import IRegistroBitacora
+from src.entidades.SystemInfo import SystemInfo, NivelError
+from src.entidades.ConfiguracionBoxOBS import ConfiguracionBoxOBS
 
 
 class ObsAdaptador(IStreaming):
     """Adaptador que implementa IStreaming usando el WebSocket de OBS Studio
     para controlar remotamente la transmisión de cada box clínico."""
 
-    def __init__(self, configuraciones: dict, registroBitacora: IRegistroBitacora = None):
-        self.__configuraciones = configuraciones
+    def __init__(self, registroBitacora: IRegistroBitacora = None):
         self.__registroBitacora = registroBitacora
+        self.__configuraciones = self.__descubrirBoxes()
         self.__clientes = {}
 
     def conectar(self, nBox: int):
         config = self.__configuraciones.get(nBox)
         if not config:
-            self.__registrarError(f"No existe configuración de OBS para el Box {nBox}", NivelError.GRAVE)
-            return None
+            Debug.info("Obs", "Conectar: Realizando segundo intento...")
+            self.__configuraciones = self.__descubrirBoxes()
+            if self.__configuraciones.get(nBox):
+                return self.conectar(nBox)
+            else:
+                self.__registrarError(f"No existe configuración de OBS para el Box {nBox}", NivelError.GRAVE)
+                return None
 
         try:
             cliente = obs.ReqClient(
@@ -62,8 +69,9 @@ class ObsAdaptador(IStreaming):
             self.__registrarError(f"No se pudo detener la transmisión del Box {nBox}: {error}", NivelError.GRAVE)
             return False
 
-    def descubrirBoxes(self, red: str = None, puerto: int = 4455, password: str = None) -> dict:
+    def __descubrirBoxes(self, red: str = None, puerto: int = 4455, password: str = None) -> dict:
         """Escanea la red en busca de OBS activos y devuelve {numeroBox: ip}."""
+        Debug.info("Obs", "Buscando OBSs en la red...")
         red = red or self.__detectarRedLocal()
         try:
             redIp = ipaddress.ip_network(red, strict=False)
@@ -85,7 +93,8 @@ class ObsAdaptador(IStreaming):
                     f"El Box {nBox} aparece en más de una IP ({boxes[nBox]} y {ip}); se conserva la primera",
                     NivelError.ADVERTENCIA)
                 continue
-            boxes[nBox] = ip
+            Debug.info("Obs", f"OBS encontrado en: {ip}:{puerto}")
+            boxes[nBox] = ConfiguracionBoxOBS(nBox, ip, puerto, password)
         return boxes
 
     def __buscarIpsConPuertoAbierto(self, redIp, puerto: int) -> list:
@@ -139,5 +148,12 @@ class ObsAdaptador(IStreaming):
         error = SystemInfo(descripcion, nivel, datetime.now())
         if self.__registroBitacora:
             self.__registroBitacora.registrar(error)
-        else:
-            print(f"[BITACORA-PENDIENTE] {error.toJSON}")
+
+        nivel_debug = None
+        if nivel == NivelError.GRAVE:
+            nivel_debug = Debug.error()
+        elif nivel == NivelError.ADVERTENCIA:
+            nivel_debug = Debug.warning()
+        elif nivel == NivelError.INFORMACION:
+            nivel_debug = Debug.information()
+        Debug.info("Obs", descripcion, nivel_debug)

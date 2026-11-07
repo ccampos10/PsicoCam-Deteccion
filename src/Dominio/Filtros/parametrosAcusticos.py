@@ -1,8 +1,8 @@
 import numpy as np
 import librosa
 
-from Dominio.Filtros.filtro import Filtro
-from entidades.TramaAudiovisual import TramaAudiovisual
+from src.Dominio.Filtros.filtro import Filtro
+from src.entidades.TramaAudiovisual import TramaAudiovisual
 
 FMIN_HZ = 60.0
 FMAX_HZ = 500.0

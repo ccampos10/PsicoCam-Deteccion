@@ -1,11 +1,12 @@
+import time
 from datetime import datetime
 
-from Dominio.Filtros.filtro import Filtro
-from Interfaces.IStreaming import IStreaming
+from src.Dominio.debug import Debug
+from src.Dominio.Filtros.filtro import Filtro
+from src.Interfaces.IStreaming import IStreaming
 
 
-def crearObsStreaming(configuracionesObs: dict = None, registroBitacora=None,
-                      creador=None):
+def crearObsStreaming(registroBitacora=None, creador=None):
     """Crea la instancia de OBS con todos sus datos de configuracion.
 
     Si ``creador`` se indica (callable ``(configs, bitacora) -> IStreaming``)
@@ -13,12 +14,9 @@ def crearObsStreaming(configuracionesObs: dict = None, registroBitacora=None,
     y tests sin importar OBS. Si no, se instancia ``ObsAdaptador``.
     """
     if creador is not None:
-        return creador(configuracionesObs, registroBitacora)
-    from Adaptadores.ObsAdaptador import ObsAdaptador
-    if configuracionesObs is None:
-        from Dominio.configuracionOBS import cargarConfiguracionesOBS
-        configuracionesObs = cargarConfiguracionesOBS()
-    return ObsAdaptador(configuracionesObs, registroBitacora=registroBitacora)
+        return creador(registroBitacora)
+    from src.Adaptadores.ObsAdaptador import ObsAdaptador
+    return ObsAdaptador(registroBitacora=registroBitacora)
 
 
 def crearMediaMTXStreaming(configuracionesMediaMTX: dict = None,
@@ -31,9 +29,9 @@ def crearMediaMTXStreaming(configuracionesMediaMTX: dict = None,
     if creador is not None:
         return creador(configuracionesMediaMTX, opcionesMediaMTX,
                        registroBitacora)
-    from Adaptadores.MediaMTXAdaptador import MediaMTXAdaptador
+    from src.Adaptadores.MediaMTXAdaptador import MediaMTXAdaptador
     if configuracionesMediaMTX is None or opcionesMediaMTX is None:
-        from Dominio.configuracionMediaMTX import (
+        from src.Dominio.configuracionMediaMTX import (
             cargarConfiguracionesMediamtx, cargarOpcionesMediaMTX)
         if configuracionesMediaMTX is None:
             configuracionesMediaMTX = cargarConfiguracionesMediamtx()
@@ -42,53 +40,6 @@ def crearMediaMTXStreaming(configuracionesMediaMTX: dict = None,
     return MediaMTXAdaptador(configuracionesMediaMTX,
                              registroBitacora=registroBitacora,
                              opciones=opcionesMediaMTX)
-
-
-def crearAdaptadoresStreaming(configuracionesObs: dict = None,
-                              configuracionesMediaMTX: dict = None,
-                              opcionesMediaMTX=None,
-                              registroBitacora=None,
-                              creadorObs=None,
-                              creadorStreaming=None):
-    """Crea las instancias de OBS y MediaMTX con todos sus datos de configuracion.
-
-    Si no se reciben configuraciones, se cargan desde las variables de entorno
-    (.env): OBS_BOX<n>_HOST/PUERTO/PASSWORD y MEDIAMTX_HOST/CANAL_*/... .
-    Devuelve la tupla (obs, streaming) lista para operar.
-
-    El pipeline no debe armar estos adaptadores por su cuenta: debe usar esta
-    funcion (o ``crearConexionStreaming``) para no conocer el detalle.
-    """
-    obs = crearObsStreaming(configuracionesObs, registroBitacora,
-                            creador=creadorObs)
-    streaming = crearMediaMTXStreaming(configuracionesMediaMTX,
-                                       opcionesMediaMTX, registroBitacora,
-                                       creador=creadorStreaming)
-    return obs, streaming
-
-
-def crearConexionStreaming(configuracionesObs: dict = None,
-                           configuracionesMediaMTX: dict = None,
-                           opcionesMediaMTX=None,
-                           registroBitacora=None,
-                           creadorObs=None,
-                           creadorStreaming=None):
-    """Fabrica del filtro listo para el pipeline.
-
-    El pipeline solo hace::
-
-        filtro = crearConexionStreaming()
-        filtro.process(nBox)
-
-    sin construir ni conocer los adaptadores de OBS/MediaMTX.
-    """
-    return ConexionStreaming(configuracionesObs=configuracionesObs,
-                             configuracionesMediaMTX=configuracionesMediaMTX,
-                             opcionesMediaMTX=opcionesMediaMTX,
-                             registroBitacora=registroBitacora,
-                             creadorObs=creadorObs,
-                             creadorStreaming=creadorStreaming)
-
 
 class ConexionStreaming(Filtro):
     """Filtro que gestiona la conexion de transmision de un box.
@@ -105,16 +56,13 @@ class ConexionStreaming(Filtro):
     """
 
     def __init__(self, obs: IStreaming = None, streaming: IStreaming = None,
-                 configuracionesObs: dict = None,
                  configuracionesMediaMTX: dict = None,
                  opcionesMediaMTX=None,
                  registroBitacora=None,
-                 creadorObs=None,
                  creadorStreaming=None):
         # Solo se crea lo faltante: evita construir adaptadores desechables.
         if obs is None:
-            obs = crearObsStreaming(configuracionesObs, registroBitacora,
-                                    creador=creadorObs)
+            obs = crearObsStreaming(registroBitacora)
         if streaming is None:
             streaming = crearMediaMTXStreaming(configuracionesMediaMTX,
                                                opcionesMediaMTX,
@@ -151,41 +99,39 @@ class ConexionStreaming(Filtro):
         """
         nBox = data  # alias: la interfaz lo llama ``data``, el dominio ``nBox``.
         # SCRUM-572: iniciar la transmision en el OBS del box correspondiente.
-        # No se aborta si OBS falla: igual se intenta la conexion MediaMTX
-        # para no dejar al box sin recepcion por un error de publicacion.
-        # El fallo (excepcion o retorno False) se registra en bitacora y en
-        # ``ultimoErrorObs`` en lugar de silenciarse.
-        try:
-            okObs = self.__obs.iniciar(nBox)
-            if not okObs:
-                self.__avisarObs(f"OBS no pudo iniciar la transmision del Box {nBox}")
-            else:
-                self.__ultimoErrorObs = None
-        except Exception as error:
-            self.__avisarObs(f"OBS no pudo iniciar la transmision del Box {nBox}: {error}")
+        # La logica de la notificacion y manejo de errores la maneja el adaptador OBS y el pipeline
+        
+        self.__obs.iniciar(nBox)
+        time.sleep(2)
         # SCRUM-570: conexion en tiempo real via MediaMTX.
         try:
             conexion = self.__streaming.conectar(nBox)
         except Exception:
+            Debug.info("Filtro-Streaming", "Ocurrio un error con MediaMTX", Debug.error())
             conexion = None
         if conexion is None:
             # SCRUM-599: no dejar referencia obsoleta ante un fallo.
-            self.data = None
+            self._data = None
             return None
         # SCRUM-599: guardar la referencia de la conexion activa en data.
         # Se guarda el objeto vivo (con su generador .tramas()), sin
         # copiarlo, cerrarlo ni fragmentarlo: la conexion permanece abierta
         # como fuente de lectura constante en memoria para ObtenerAudio.
-        self.data = conexion
-        return self.data
+        self._data = conexion
+        return self._data
 
-    def __avisarObs(self, descripcion: str):
-        self.__ultimoErrorObs = descripcion
-        if self.__bitacora is None:
-            return
-        try:
-            from entidades.SystemInfo import SystemInfo, NivelError
-            self.__bitacora.registrar(
-                SystemInfo(descripcion, NivelError.ADVERTENCIA, datetime.now()))
-        except Exception:
-            pass
+# Guardar trama de audio
+# import wave
+# first = True
+# with wave.open("captura.wav", "wb") as wav:
+#     # wav.setnchannels(2)       # usa trama.canales
+#     wav.setsampwidth(2)       # 16 bits
+#     # wav.setframerate(48000)   # usa trama.muestreo
+#     for i, trama in enumerate(conexion.tramas()):
+#         if first:
+#             wav.setnchannels(trama.canales)
+#             wav.setframerate(trama.muestreo)
+#             first = False
+#         wav.writeframes(trama.audio)
+#         if i >= 500:          # detén la captura cuando quieras
+#             break
