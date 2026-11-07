@@ -117,7 +117,7 @@ Las etapas por implementar están definidas en `pipeline.py`.
 
 ### Requisitos previos
 
-- Python 3.14
+- Python 3.12
 - ffmpeg con soporte SRT (se verifica con `ffmpeg -protocols | grep srt`)
 - MediaMTX con SRT habilitado en el puerto 8890 (el ejecutable para Windows se incluye en `MediaMTX/`)
 - MongoDB accesible desde el equipo
