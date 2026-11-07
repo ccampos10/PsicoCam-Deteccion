@@ -4,7 +4,6 @@ import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
 
 RAIZ_PROYECTO = Path(__file__).resolve().parents[1]
 RUTA_SRC = RAIZ_PROYECTO / "src"
@@ -17,7 +16,6 @@ _real_sleep = time.sleep
 
 import src.Dominio.orquestador as modulo_orquestador
 from src.Dominio.orquestador import Orquestador
-from src.Dominio.debug import Debug
 from src.Interfaces.IHorarioClinico import IHorarioClinico
 from src.Interfaces.IHorarioOperacion import IHorarioOperacion
 from src.Interfaces.IRegistroBitacora import IRegistroBitacora
@@ -179,7 +177,6 @@ class EscenarioOperacionVirtual(IHorarioOperacion):
         self.llamadas += 1
         ahora = self.reloj.now()
         dia_idx = (ahora.date() - self.fecha_base.date()).days
-
         if ahora.hour >= 20:
             dia_idx += 1
 
@@ -208,8 +205,6 @@ class EscenarioClinicoExtremo(IHorarioClinico):
         self.fecha_base = fecha_base.replace(hour=0, minute=0, second=0, microsecond=0)
         self.gestor = gestor_simulado
         self.sesiones_canceladas_al_confirmar = set()
-        self.simular_latencia_confirmacion = False
-        self.simular_caida_confirmacion = False
 
     def obtenerHorarioDiario(self) -> list[SesionClinica]:
         ahora = self.reloj.now()
@@ -240,7 +235,7 @@ class EscenarioClinicoExtremo(IHorarioClinico):
         elif dia_idx == 1:
             self.sesiones_canceladas_al_confirmar.clear()
             return [
-                # Sesión a las 08:00:00 en el Día 2 (¿Se pierde por 'hora > ahora' tras el sleep matutino?)
+                # Sesión a las 08:00:00 en el Día 2
                 SesionClinica(base, base + timedelta(minutes=45), 1, "sup_dia2_8am@cl"),
                 # Solapamiento en el mismo Box 1 (10:00-11:00 y 10:30-11:30)
                 SesionClinica(base + timedelta(hours=2), base + timedelta(hours=3), 1, "sup_solapada_1@cl"),
@@ -284,10 +279,8 @@ class EscenarioClinicoExtremo(IHorarioClinico):
         if sesion.supervisorEmail == "sup_latencia_1@cl":
             print("\033[38;5;14m[SIMULACION] confirmarSesion tardando 5 segundos por latencia de red...\033[0m")
             self.reloj.tiempo_actual += timedelta(seconds=5)
-
         if sesion.supervisorEmail == "sup_explota_smile@cl":
             raise ConnectionError("Caída simulada de SMILE durante confirmarSesion()")
-
         if sesion.supervisorEmail in self.sesiones_canceladas_al_confirmar:
             return False
         return True
@@ -316,26 +309,26 @@ def main():
     operativo_sim = EscenarioOperacionVirtual(reloj, fecha_base)
     clinico_sim = EscenarioClinicoExtremo(reloj, fecha_base, gestor_sim)
 
-    with patch("src.Dominio.orquestador.GestorProcesos", return_value=gestor_sim), \
-         patch("src.Dominio.orquestador.MediaMTX", return_value=mediamtx_sim):
-        orquestador = Orquestador(
-            boxs_controlados=boxs_controlados,
-            adaptador_clinico=clinico_sim,
-            adaptador_operativo=operativo_sim,
-            bitacora=bitacora_sim,
-        )
+    orquestador = Orquestador(
+        boxs_controlados=boxs_controlados,
+        adaptador_clinico=clinico_sim,
+        adaptador_operativo=operativo_sim,
+        bitacora=bitacora_sim,
+        gestor_procesos=gestor_sim,
+        mediamtx=mediamtx_sim,
+    )
 
-        print("\n\033[1;32m=== INICIANDO SIMULACIÓN DE FLUJO COMPLETO DEL ORQUESTADOR ===\033[0m")
-        try:
-            orquestador.ejecutar()
-        except FinDeSimulacion as fin:
-            print(f"\n\033[1;32m[FIN SIMULACION] {fin}\033[0m")
-        except BucleInfinitoDetectado as loop_err:
-            msg = f"Bucle infinito detectado: {loop_err}"
-            gestor_sim.anomalias.append(msg)
-            print(f"\n\033[1;31m[CORTE DE EMERGENCIA] {msg}\033[0m")
-        except KeyboardInterrupt:
-            print("\nSimulación interrumpida por el usuario.")
+    print("\n\033[1;32m=== INICIANDO SIMULACIÓN DE FLUJO COMPLETO DEL ORQUESTADOR ===\033[0m")
+    try:
+        orquestador.ejecutar()
+    except FinDeSimulacion as fin:
+        print(f"\n\033[1;32m[FIN SIMULACION] {fin}\033[0m")
+    except BucleInfinitoDetectado as loop_err:
+        msg = f"Bucle infinito detectado: {loop_err}"
+        gestor_sim.anomalias.append(msg)
+        print(f"\n\033[1;31m[CORTE DE EMERGENCIA] {msg}\033[0m")
+    except KeyboardInterrupt:
+        print("\nSimulación interrumpida por el usuario.")
 
     # Verificaciones post-ejecución de sesiones que nunca se iniciaron
     supervisores_iniciados = {sup for accion, _, _, sup in gestor_sim.historial_eventos if accion == "INICIAR"}
@@ -362,6 +355,8 @@ def main():
         print(f"  {idx}. \033[38;5;9m{anomalia}\033[0m")
     print("=" * 75)
 
+    return 1 if gestor_sim.anomalias else 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

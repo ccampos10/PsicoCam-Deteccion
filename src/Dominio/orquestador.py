@@ -64,11 +64,12 @@ class Orquestador:
         self.__gestorProcesos.detener_proceso(nBox)
 
     def __configurar_horario_operacion(self):
-        ahora = datetime.now()
         try:
             inicio, fin = self.__adaptador_operativo.obtenerHorario()
+            ahora = datetime.now()
             Debug.info("Orquestador", f"Operaciones definidas desde {inicio} hasta {fin}")
         except Exception as e:
+            ahora = datetime.now()
             msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
             self.__bitacora.registrar(msg)
             Debug.info("Orquestador", str(e), Debug.error())
