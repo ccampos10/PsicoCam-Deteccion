@@ -1,13 +1,12 @@
 import multiprocessing as mp
 from datetime import datetime
-
 from src.Interfaces.IRegistroBitacora import IRegistroBitacora
 from src.entidades.SystemInfo import SystemInfo, NivelError
-
 from src.Dominio.pipeline import Pipeline
 from src.Dominio.debug import Debug
 
-class GestorProcesos():
+
+class GestorProcesos:
     def __init__(self, registroBitacora: IRegistroBitacora = None):
         self.__procesos: dict[int, tuple] = {}
         self.__registroBitacora = registroBitacora
@@ -18,8 +17,6 @@ class GestorProcesos():
                 proceso.join(timeout=10)
                 del self.__procesos[nBox]
 
-
-
     def iniciar_proceso(self, nBox: int, supervisor: str):
         self.__limpiar_lista()
         if nBox in self.__procesos:
@@ -28,11 +25,18 @@ class GestorProcesos():
 
         try:
             stop_event = mp.Event()
-            proceso = mp.Process(target=Pipeline.init, args=(nBox, supervisor, stop_event), name=f"BOX-{nBox}")
+            proceso = mp.Process(
+                target=Pipeline.init,
+                args=(nBox, supervisor, stop_event),
+                name=f"BOX-{nBox}",
+            )
             proceso.start()
             self.__procesos[nBox] = (proceso, stop_event)
-        except:
-            self.__registrarError(f"Ocurrio un error inesperado al intentar iniciar el proceso para el box {nBox}", NivelError.GRAVE)
+        except Exception:
+            self.__registrarError(
+                f"Ocurrio un error inesperado al intentar iniciar el proceso para el box {nBox}",
+                NivelError.GRAVE,
+            )
             raise Exception(f"Ocurrio un error inesperado al intentar iniciar el proceso para el box {nBox}")
 
         Debug.info("Gestor-Procesos", f"Proceso iniciado: PID = {proceso.pid}, name = {proceso.name}")
@@ -41,19 +45,21 @@ class GestorProcesos():
         dato_preLimpieza = self.__procesos.get(nBox)
         self.__limpiar_lista()
         dato = self.__procesos.get(nBox)
-
-        if not dato_preLimpieza is None and dato is None:
+        if dato_preLimpieza is not None and dato is None:
             return
         elif dato is None:
             Debug.info("Gestor-Procesos", f"No se encontro el proceso BOX-{nBox}", Debug.warning())
             return
 
         proceso, stop_event = dato
-        
         nombre = proceso.name
         stop_event.set()
-
-        Debug.info("Gestor-Procesos", f"Proceso '{nombre}' notificado para su detencion")
+        proceso.join(timeout=6)
+        if proceso.is_alive():
+            proceso.terminate()
+            proceso.join(timeout=2)
+        self.__procesos.pop(nBox, None)
+        Debug.info("Gestor-Procesos", f"Proceso '{nombre}' notificado y detenido")
 
     def listar_streamings(self):
         self.__limpiar_lista()
@@ -61,11 +67,11 @@ class GestorProcesos():
             nBox: {
                 "pid": p.pid,
                 "name": p.name,
-                "activo": p.is_alive()
+                "activo": p.is_alive(),
             }
             for nBox, (p, se) in list(self.__procesos.items())
         }
-    
+
     def detener_todos(self):
         self.__limpiar_lista()
         for nBox in list(self.__procesos):
@@ -75,7 +81,6 @@ class GestorProcesos():
         error = SystemInfo(descripcion, nivel, datetime.now())
         if self.__registroBitacora:
             self.__registroBitacora.registrar(error)
-
         nivel_debug = None
         if nivel == NivelError.GRAVE:
             nivel_debug = Debug.error()
