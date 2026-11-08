@@ -3,7 +3,7 @@ obsws-python==1.8.0
 python-dotenv==1.2.4
 numpy==1.26.4
 opencv-python-headless==4.11.0.86
-pymongo==4.10.1
+pymongo==4.19.0
 torch==2.5.1+cu124
 torchaudio==2.5.1+cu124
 torchvision==0.20.1+cu124
