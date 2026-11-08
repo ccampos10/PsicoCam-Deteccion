@@ -14,9 +14,10 @@ usa un filtro posterior para formatear la transcripcion como
 
 import array
 
-from Dominio.Filtros.filtro import Filtro
+from src.Dominio.Filtros.filtro import Filtro
 
 MUESTREO_POR_DEFECTO = 16000
+MAX_RELLENO_SEGUNDOS = 3.0
 
 
 def crear_pipeline_diart(config=None):
@@ -56,6 +57,11 @@ class Diarizacion(Filtro):
         self.__sample_rate = sample_rate
         self.__fabrica = fabrica_pipeline or crear_pipeline_diart
 
+        self.__diarizador = None
+        self.__ultimo_fin = None
+        self.__desfase = 0.0
+        self.__equivalencias = {}
+
     @property
     def data(self):
         """Lista [{hora: persona}] ordenada por hora. Ver docstring del modulo."""
@@ -63,16 +69,123 @@ class Diarizacion(Filtro):
 
     def process(self, data):
         """Ejecuta la diarizacion y guarda el resultado en ``self.__data``."""
+
+        pipeline = self._obtener_pipeline()
+
+        # Flujo real: AudioPreparado (audio en float32 mono 16 kHz)
+        if self._es_pipeline_diart(pipeline):
+            ventana = self._ventana_preparada(data)
+            if ventana is not None:
+                segmentos = self._diarizar_ventana(pipeline, *ventana)
+                self.__data = self._a_resultado(segmentos, persistente=True)
+                return self.__data
+
+        # Flujo de tests / entradas no iterables (modelos falsos, bytes, numpy).
         audio, muestreo = self._extraer_audio(data)
         if audio is None or len(audio) == 0:
             self.__data = []
             return self.__data
-        pipeline = self._obtener_pipeline()
         segmentos = self._diarizar(pipeline, audio, muestreo)
         self.__data = self._a_resultado(segmentos)
         return self.__data
 
     # -- internos ------------------------------------------------------
+    @staticmethod
+    def _es_pipeline_diart(pipeline):
+        cfg = getattr(pipeline, "config", None)
+        return cfg is not None and hasattr(cfg, "duration") and hasattr(cfg, "step")
+
+    @staticmethod
+    def _ventana_preparada(data):
+        """Devuelve (audio, muestreo, tiempo_inicio, tiempo_fin) si data es un AudioPreparado."""
+        import numpy as np
+        audio = getattr(data, "audio", None)
+        # TramaAudiovisual.audio son bytes; AudioPreparado.audio es ndarray
+        if not isinstance(audio, np.ndarray) or audio.size == 0:
+            return None
+        return (
+            audio.astype(np.float32, copy=False).reshape(-1),
+            getattr(data, "muestreo", None),
+            getattr(data, "tiempoInicio", None),
+            getattr(data, "tiempoFin", None),
+        )
+
+    def _diarizar_ventana(self, pipeline, audio, muestreo, t_inicio, t_fin):
+        import numpy as np
+        from pyannote.core import Annotation
+
+        sr = pipeline.config.sample_rate
+        if muestreo and muestreo != sr:
+            audio = self._remuestrear(audio, muestreo, sr)
+
+        if self.__diarizador is None:
+            self.__diarizador = DiarizadorStreaming(pipeline)
+        d = self.__diarizador
+        nuevas = []
+
+        if t_inicio is not None:
+            # Hueco entre ventanas (PrepararAudio descarta silencios y saltos)
+            if self.__ultimo_fin is not None:
+                hueco = t_inicio - self.__ultimo_fin
+                if hueco > 0.05:
+                    relleno = min(hueco, MAX_RELLENO_SEGUNDOS)
+                    nuevas += d.procesar(np.zeros(int(relleno * sr), dtype=np.float32))
+            # Recalcula la correspondencia tiempo diart <-> tiempo absoluto
+            self.__desfase = t_inicio - d.segundos_recibidos
+
+        nuevas += d.procesar(audio)
+        if t_fin is not None:
+            self.__ultimo_fin = t_fin
+        elif t_inicio is not None:
+            self.__ultimo_fin = t_inicio + len(audio) / sr
+
+        acumulado = Annotation()
+        for pred in nuevas:
+            acumulado.update(pred)
+        acumulado = acumulado.support()
+
+        return [
+            (seg.start + self.__desfase, seg.end + self.__desfase, str(hablante))
+            for seg, _, hablante in acumulado.itertracks(yield_label=True)
+        ]
+
+    def reiniciar(self):
+        """Llamar al empezar una sesión nueva."""
+        self.__diarizador = None
+        self.__ultimo_fin = None
+        self.__desfase = 0.0
+        self.__equivalencias = {}
+        self.__data = []
+
+    def _diarizar_streaming(self, pipeline, tramas, max_segundos=None):
+        """Alimenta diart trama a trama y devuelve [(inicio, fin, etiqueta)]."""
+        sr_objetivo = pipeline.config.sample_rate
+        diarizador = DiarizadorStreaming(pipeline)  # incluye pipeline.reset()
+        t_ini = None
+
+        for trama in tramas:
+            pcm, sr = self._trama_a_pcm(trama)
+            if pcm is None or len(pcm) == 0:
+                continue
+
+            tiempo = getattr(trama, "tiempo", None)
+            if t_ini is None:
+                t_ini = tiempo if tiempo is not None else 0.0
+            elif max_segundos and tiempo is not None and tiempo - t_ini >= max_segundos:
+                break
+
+            if sr != sr_objetivo:
+                pcm = self._remuestrear(pcm, sr, sr_objetivo)
+
+            diarizador.procesar(pcm)
+
+        offset = t_ini or 0.0
+        anotacion = diarizador.prediccion.support()   # une segmentos contiguos
+        return [
+            (offset + seg.start, offset + seg.end, str(hablante))
+            for seg, _, hablante in anotacion.itertracks(yield_label=True)
+        ]
+
     def _obtener_pipeline(self):
         if self.__modelo is not None:
             return self.__modelo
@@ -119,8 +232,8 @@ class Diarizacion(Filtro):
 
                 onda = torch.from_numpy(np.ascontiguousarray(trozo)).float().unsqueeze(0)
                 salida = pipeline(onda)
-            except Exception:
-                continue
+            except Exception as e:
+                return e
             if salida is not None:
                 anotacion = salida
         if anotacion is None:
@@ -136,11 +249,11 @@ class Diarizacion(Filtro):
             try:
                 segmento, _, etiqueta = item
                 segmentos.append((float(segmento.start), float(segmento.end), str(etiqueta)))
-            except (TypeError, ValueError, AttributeError):
-                continue
+            except (TypeError, ValueError, AttributeError) as e:
+                return e
         return segmentos
 
-    def _a_resultado(self, segmentos):
+    def _a_resultado(self, segmentos, persistente=False):
         """Normaliza a [{hora: persona}] ordenado por hora (SCRUM-406).
 
         Las etiquetas crudas de diart (0, 1, "SPEAKER_00"...) se renombran a
@@ -148,7 +261,7 @@ class Diarizacion(Filtro):
         filtro posterior muestre un nombre legible junto a cada frase.
         """
         ordenados = sorted(segmentos, key=lambda s: (float(s[0]), float(s[1])))
-        equivalencias = {}
+        equivalencias = self.__equivalencias if persistente else {}
         resultado = []
         for inicio, _fin, etiqueta in ordenados:
             clave = str(etiqueta)
@@ -169,9 +282,14 @@ class Diarizacion(Filtro):
         if self._es_iterable_tramas(data):
             bloques = []
             muestreo = self.__sample_rate
+            t_inicio = None
             for trama in data:
                 pcm, sr = self._trama_a_pcm(trama)
                 if pcm is not None:
+                    if t_inicio is None:
+                        t_inicio = trama.tiempo
+                    elif trama.tiempo - t_inicio >=5:
+                        break
                     bloques.append(pcm)
                     muestreo = sr or muestreo
             if not bloques:
@@ -242,3 +360,77 @@ class Diarizacion(Filtro):
         except ImportError:
             pass
         return hasattr(data, "__iter__")
+
+
+
+import numpy as np
+from pyannote.core import Annotation, SlidingWindow, SlidingWindowFeature
+
+
+class DiarizadorStreaming:
+    def __init__(self, pipeline):
+        cfg = pipeline.config
+        self.pipeline = pipeline
+        self.sr = cfg.sample_rate
+        self.n_chunk = int(round(cfg.duration * self.sr))
+        self.n_step = int(round(cfg.step * self.sr))
+        self.reset()
+
+    def reset(self):
+        """Llamar solo al empezar una sesión nueva."""
+        self.pipeline.reset()
+        self.buffer = np.zeros(0, dtype=np.float32)
+        self.t0 = 0           # índice absoluto de buffer[0]
+        self.siguiente = 0    # índice absoluto donde empieza el próximo chunk
+        self.prediccion = Annotation()
+
+    @staticmethod
+    def _a_float32_mono(trama):
+        if isinstance(trama, (bytes, bytearray, memoryview)):
+            trama = np.frombuffer(trama, dtype=np.int16)
+        x = np.asarray(trama)
+        if x.dtype == np.int16:
+            x = x.astype(np.float32) / 32768.0
+        else:
+            x = x.astype(np.float32)
+        if x.ndim > 1:
+            x = x.mean(axis=1)
+        return x
+
+    def procesar(self, trama):
+        """Recibe una trama (cualquier tamaño) a la frecuencia del pipeline.
+        Devuelve la lista de Annotation nuevas generadas (puede estar vacía)."""
+        self.buffer = np.concatenate([self.buffer, self._a_float32_mono(trama)])
+        nuevas = []
+
+        while True:
+            ini = self.siguiente - self.t0
+            fin = ini + self.n_chunk
+            if fin > len(self.buffer):
+                break  # aún no hay 5 s disponibles
+
+            chunk = self.buffer[ini:fin]
+            ventana = SlidingWindow(
+                start=self.siguiente / self.sr,
+                duration=1 / self.sr,
+                step=1 / self.sr,
+            )
+            wav = SlidingWindowFeature(chunk[:, None].copy(), ventana)  # (muestras, 1)
+
+            for pred, _ in self.pipeline([wav]):
+                nuevas.append(pred)
+                self.prediccion.update(pred)
+
+            self.siguiente += self.n_step
+
+        # descartar audio que ya no hará falta
+        descartar = self.siguiente - self.t0
+        if descartar > 0:
+            self.buffer = self.buffer[descartar:]
+            self.t0 = self.siguiente
+
+        return nuevas
+
+    @property
+    def segundos_recibidos(self):
+        return (self.t0 + len(self.buffer)) / self.sr

@@ -62,6 +62,8 @@ class TransporteFFmpeg(ITransporteAudiovisual):
         return self.__leyendoAudio
 
     def metricas(self) -> dict:
+        transcurrido = time.monotonic() - self.__inicioMedicion
+        segundosAudio = self.__bytesAudio / (self.__opciones.muestreoAudio * 2 * self.__opciones.canalesAudio)
         with self.__bloqueo:
             return {
                 "url": self.url,
@@ -69,6 +71,7 @@ class TransporteFFmpeg(ITransporteAudiovisual):
                 "bytesAudio": self.__bytesAudio,
                 "descartadas": self.__descartadas,
                 "leyendoAudio": self.__leyendoAudio,
+                "deficitSegundos": round(transcurrido - segundosAudio, 2),
             }
 
     def abrir(self):
@@ -98,6 +101,7 @@ class TransporteFFmpeg(ITransporteAudiovisual):
         self.__cola = queue.Queue(maxsize=self.__opciones.colaMaxima)
         self.__primerDato = threading.Event()
         self.__ultimoDato = time.monotonic()
+        self.__inicioMedicion = time.monotonic()
 
         self.__hilos.append(self.__arrancarHilo(self.__leerAudio, "audio"))
 

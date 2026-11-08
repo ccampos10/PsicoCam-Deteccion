@@ -1,6 +1,6 @@
 import os
 
-from entidades.ConfiguracionCorreo import ConfiguracionCorreo
+from src.entidades.ConfiguracionCorreo import ConfiguracionCorreo
 
 def cargarConfiguracionCorreo():
     host = os.getenv("SMTP_HOST")

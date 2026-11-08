@@ -118,7 +118,7 @@ class ContextoLlama(Filtro):
         self.__data = None
         self.__modelo = modelo or os.getenv("OLLAMA_MODELO", "llama3.1:8b")
         self.__url = (url or os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
-        self.__timeout = float(timeout if timeout is not None else os.getenv("OLLAMA_TIMEOUT", "120"))
+        self.__timeout = float(timeout if timeout is not None else os.getenv("OLLAMA_TIMEOUT", "600"))
         if not math.isfinite(self.__timeout) or self.__timeout <= 0:
             raise ValueError("timeout debe ser un número positivo y finito.")
         partes = urlsplit(self.__url)
@@ -138,7 +138,17 @@ class ContextoLlama(Filtro):
         """Copia del último resultado válido, o None si no existe un análisis válido."""
         return dict(self.__data) if self.__data is not None else None
 
-    def process(self, data):
+    def process(self, data, test=False):
+        if test:
+            from src.Dominio.debug import Debug
+            Debug.info("Contexto-llama", "Se estan devolviendo datos de pruebas", Debug.warning())
+            self.__data =  {
+                "esVD": True,"temaSuicida": False,"ideacionActiva": False,"deseoPasivoMuerte": False,
+                "consideraMetodo": False,"hayIntencion": False,"estaPlanificado": False,
+                "conductaPreparatoria": False,"conductaSuicida": False,"antecedentesSuicidas": False,
+                "rolesIdentificados": False,"requiereRevision": False,
+            }
+            return self.__data
         self.__data = None
         transcripcion = self.__validar_entrada(data)
         hablantes = {next(iter(turno)) for turno in transcripcion}
@@ -174,7 +184,9 @@ class ContextoLlama(Filtro):
             mensaje = ("No se encontró el modelo. Ejecuta: ollama pull llama3.1:8b"
                        if error.code == 404 else f"Ollama respondió HTTP {error.code}.")
             raise ErrorContextoLlama(mensaje) from error
-        except (URLError, OSError, TimeoutError) as error:
+        except TimeoutError as error:
+            raise ErrorContextoLlama("tiempo terminado")
+        except (URLError, OSError) as error:
             raise ErrorContextoLlama("No se pudo consultar Ollama local. Comprueba que esté abierto y el modelo instalado; puede haber agotado el tiempo de espera.") from error
         except (ValueError, UnicodeError) as error:
             raise ErrorContextoLlama("Ollama devolvió una respuesta que no es JSON válido.") from error
@@ -190,7 +202,7 @@ class ContextoLlama(Filtro):
         if not resultado["rolesIdentificados"]:
             resultado["requiereRevision"] = True
         self.__data = {"analisisDisponible": True, **resultado}
-        return self.data
+        return self.__data
 
     @classmethod
     def __validar_entrada(cls, data):

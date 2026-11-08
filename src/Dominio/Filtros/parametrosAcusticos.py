@@ -3,6 +3,7 @@ import librosa
 
 from src.Dominio.Filtros.filtro import Filtro
 from src.entidades.TramaAudiovisual import TramaAudiovisual
+from src.entidades.AudioPreparado import AudioPreparado
 
 FMIN_HZ = 60.0
 FMAX_HZ = 500.0
@@ -107,6 +108,10 @@ class ParametrosAcusticos(Filtro):
     def __leerAudio(self, data):
         if data is None:
             return None, self.__muestreo
+        if isinstance(data, AudioPreparado):
+            if data.audio is None or len(data.audio) == 0:
+                return None, data.muestreo
+            return np.asarray(data.audio, dtype=np.float32), data.muestreo
         if isinstance(data, np.ndarray):
             return data.astype(np.float32), self.__muestreo
         if isinstance(data, (bytes, bytearray)):

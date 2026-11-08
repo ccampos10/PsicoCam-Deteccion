@@ -7,11 +7,12 @@ import warnings
 from datetime import datetime
 import numpy as np
 
-from Interfaces.ITranscriptorAudio import ITranscriptorAudio
-from Interfaces.IRegistroBitacora import IRegistroBitacora
-from entidades.AudioPreparado import AudioPreparado
-from entidades.SegmentoTranscripcion import SegmentoTranscripcion
-from entidades.SystemInfo import SystemInfo, NivelError
+from src.Interfaces.ITranscriptorAudio import ITranscriptorAudio
+from src.Interfaces.IRegistroBitacora import IRegistroBitacora
+from src.entidades.AudioPreparado import AudioPreparado
+from src.entidades.SegmentoTranscripcion import SegmentoTranscripcion
+from src.entidades.SystemInfo import SystemInfo, NivelError
+from src.Dominio.debug import Debug
 
 # Silenciar advertencias de Triton en Windows cuando se usan funciones de timing de Whisper
 warnings.filterwarnings("ignore", message=".*Failed to launch Triton kernels.*")
@@ -380,7 +381,13 @@ class WhisperAdaptador(ITranscriptorAudio):
         if self.__registroBitacora is not None:
             try:
                 self.__registroBitacora.registrar(info)
-                return
             except Exception:
                 pass
-        print(f"[{info.nivel.value}] {descripcion}")
+        nivel_debug = None
+        if nivel == NivelError.GRAVE:
+            nivel_debug = Debug.error()
+        elif nivel == NivelError.ADVERTENCIA:
+            nivel_debug = Debug.warning()
+        elif nivel == NivelError.INFORMACION:
+            nivel_debug = Debug.information()
+        Debug.info("Whisper", descripcion, nivel_debug)

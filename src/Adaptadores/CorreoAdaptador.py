@@ -3,11 +3,11 @@ import ssl
 from datetime import datetime
 from email.message import EmailMessage
 
-from Interfaces.INotificacion import INotificacion
-from Interfaces.IRegistroBitacora import IRegistroBitacora
-from entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
-from entidades.ConfiguracionCorreo import ConfiguracionCorreo
-from entidades.SystemInfo import SystemInfo, NivelError
+from src.Interfaces.INotificacion import INotificacion
+from src.Interfaces.IRegistroBitacora import IRegistroBitacora
+from src.entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
+from src.entidades.ConfiguracionCorreo import ConfiguracionCorreo
+from src.entidades.SystemInfo import SystemInfo, NivelError
 
 ESTILO_NIVEL = {
     NivelAlerta.ALTO: ("#d9534f", "#ffffff", "🔴", "ALTA"),

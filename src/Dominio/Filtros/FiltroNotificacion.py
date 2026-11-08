@@ -1,14 +1,17 @@
 from typing import Optional
 from .filtro import Filtro
-from Interfaces.INotificacion import INotificacion
-from entidades.Alerta import Alerta
+from src.Interfaces.INotificacion import INotificacion
+from src.entidades.Alerta import Alerta
+from src.Adaptadores.CorreoAdaptador import CorreoAdaptador
+from src.Dominio.configuracionCorreo import cargarConfiguracionCorreo
 
 
 class FiltroNotificacion(Filtro):
     """Filtro encargado de enviar notificaciones al supervisor cuando se detecta una alerta (SCRUM-417)."""
 
-    def __init__(self, notificador: Optional[INotificacion] = None):
-        self.__notificador = notificador
+    def __init__(self, registroBitacora = None, registroAlerta = None):
+        self.__notificador = CorreoAdaptador(cargarConfiguracionCorreo(), registroBitacora)
+        self.__registroAlerta = registroAlerta
         self.__data = None
 
     def process(self, data: Optional[Alerta]):
@@ -19,6 +22,7 @@ class FiltroNotificacion(Filtro):
         self.__data = data
 
         if isinstance(data, Alerta) and self.__notificador is not None:
+            self.__registroAlerta.registrar(data)
             self.__notificador.send(data)
 
     @property
