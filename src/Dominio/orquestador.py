@@ -29,7 +29,6 @@ class Orquestador:
         self.__sesiones_evaluadas: set[tuple] = set()
 
         self.__bitacora = bitacora or BitacoraMongo()
-        # self.__adaptador_clinico = ScrapingSMILE()
         self.__adaptador_clinico = adaptador_clinico or MockHorarioClinico()
         self.__adaptador_operativo = adaptador_operativo or HorarioOpMongo()
         self.__gestorProcesos = gestor_procesos or GestorProcesos(registroBitacora=self.__bitacora)
