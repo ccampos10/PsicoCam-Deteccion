@@ -9,23 +9,20 @@ class UsuariosSQLite(IUsuarios):
         self.__correo = os.getenv("API_CORREO")
         self.__password = os.getenv("API_PASSWORD")
         self.__urlBase = os.getenv("API_URL")
-        self.__token = None
+        self.__sesion = requests.Session()
+        self.__autenticado = False
 
     def __consulta(self, metodo: str, url: str, data = None, toLogin: bool = False, segundaIteracion: bool = False):
 
-        headers = {}
-        if not self.__token and not toLogin:
+        if not self.__autenticado and not toLogin:
             self.__obtenerSesion()
 
-        if not toLogin:
-            headers["Authorization"] = f"Bearer {self.__token}"
-
         try:
-            res = requests.request(method=metodo, url=self.__urlBase + url, headers=headers, json=data, allow_redirects=False, timeout=10)
+            res = self.__sesion.request(method=metodo, url=self.__urlBase + url, json=data, allow_redirects=False, timeout=10)
         except requests.exceptions.Timeout:
             res = None
 
-        if not res:
+        if res is None:
             msg = "El servidor no respondio a tiempo"
             Debug.info("Usuarios-SQLite", msg, Debug.error())
             raise Exception(msg)
@@ -36,8 +33,10 @@ class UsuariosSQLite(IUsuarios):
         except:
             if not segundaIteracion and not toLogin:
                 Debug.info("Usuarios-SQLite", "Segundo intento...", Debug.warning())
-                self.__token = ""
-                res = self.__consulta(metodo, url, data, False, True)
+                self.__autenticado = False
+                self.__sesion.close()
+                self.__sesion = requests.Session()
+                return self.__consulta(metodo, url, data, False, True)
             else:
                 # esto se ejecuta en un self.__consulta anidado en otro self.__consulta
                 msg = "Las credenciales son rechazadas"
@@ -55,7 +54,7 @@ class UsuariosSQLite(IUsuarios):
         try:
             res.raise_for_status()
             Debug.info("Usuarios-SQLite", "Login correcto", Debug.success())
-            self.__token = res.json()["token"]
+            self.__autenticado = True
         except:
             msg = "Login del backend incorrecto"
             Debug.info("Usuarios-SQLite", msg, Debug.error())
