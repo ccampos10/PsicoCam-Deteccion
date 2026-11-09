@@ -10,7 +10,7 @@ def crearTranscriptorWhisper(nombreModelo: str = "large",
                              registroBitacora: IRegistroBitacora = None,
                              creador=None) -> ITranscriptorAudio:
     if creador is not None:
-        return creador(nombreModelo, idioma, dispositivo, registroBitacora)
+        return creador(nombreModelo=nombreModelo, idioma=idioma, dispositivo=dispositivo, registroBitacora=registroBitacora, precargar=True)
     from src.Adaptadores.WhisperAdaptador import WhisperAdaptador
     return WhisperAdaptador(
         nombreModelo=nombreModelo,
