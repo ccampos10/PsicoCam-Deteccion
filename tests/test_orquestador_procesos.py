@@ -1,17 +1,17 @@
-
 import sys
 import unittest
 from pathlib import Path
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, call
 
-sys.path.insert(
-    0,
-    str(Path(__file__).resolve().parents[1] / "src")
-)
+RAIZ_PROYECTO = Path(__file__).resolve().parents[1]
+RUTA_SRC = RAIZ_PROYECTO / "src"
+for ruta in (str(RAIZ_PROYECTO), str(RUTA_SRC)):
+    if ruta not in sys.path:
+        sys.path.insert(0, ruta)
 
-from Dominio.orquestador import Orquestador
-from entidades.SesionClinica import SesionClinica
+from src.Dominio.orquestador import Orquestador
+from src.entidades.SesionClinica import SesionClinica
 
 
 class TestOrquestadorProcesos(unittest.TestCase):
@@ -19,27 +19,32 @@ class TestOrquestadorProcesos(unittest.TestCase):
     def setUp(self):
         self.adaptador_clinico = MagicMock()
         self.adaptador_operativo = MagicMock()
+        self.bitacora = MagicMock()
+        self.gestor = MagicMock()
+        self.mediamtx = MagicMock()
+        self.boxs_controlados = [1, 2, 3, 4, 5]
 
-        with patch("Dominio.orquestador.GestorProcesos") as gestor:
-            self.orquestador = Orquestador(
-                self.adaptador_clinico,
-                self.adaptador_operativo,
-                cantidad_boxes=5
-            )
-            self.gestor = gestor.return_value
-
-    def test_iniciar_proceso(self):
-        self.orquestador.iniciarProceso(
-            1, "supervisor@psicocam.cl"
+        self.orquestador = Orquestador(
+            boxs_controlados=self.boxs_controlados,
+            adaptador_clinico=self.adaptador_clinico,
+            adaptador_operativo=self.adaptador_operativo,
+            bitacora=self.bitacora,
+            gestor_procesos=self.gestor,
+            mediamtx=self.mediamtx,
         )
 
-        self.gestor.iniciar_proceso.assert_called_once_with(
-            1, "supervisor@psicocam.cl"
-        )
+    def test_iniciar_proceso_retorna_true(self):
+        exito = self.orquestador.iniciarProceso(1, "supervisor@psicocam.cl")
+        self.assertTrue(exito)
+        self.gestor.iniciar_proceso.assert_called_once_with(1, "supervisor@psicocam.cl")
+
+    def test_iniciar_proceso_retorna_false_ante_excepcion(self):
+        self.gestor.iniciar_proceso.side_effect = Exception("Error al iniciar proceso")
+        exito = self.orquestador.iniciarProceso(1, "supervisor@psicocam.cl")
+        self.assertFalse(exito)
 
     def test_detener_proceso(self):
         self.orquestador.detenerProceso(1)
-
         self.gestor.detener_proceso.assert_called_once_with(1)
 
     def test_iniciar_varios_boxes(self):
@@ -48,12 +53,9 @@ class TestOrquestadorProcesos(unittest.TestCase):
 
         self.gestor.iniciar_proceso.assert_has_calls([
             call(1, "uno@correo.cl"),
-            call(2, "dos@correo.cl")
+            call(2, "dos@correo.cl"),
         ])
-
-        self.assertEqual(
-            self.gestor.iniciar_proceso.call_count, 2
-        )
+        self.assertEqual(self.gestor.iniciar_proceso.call_count, 2)
 
     def test_detener_varios_boxes(self):
         self.orquestador.detenerProceso(1)
@@ -61,41 +63,31 @@ class TestOrquestadorProcesos(unittest.TestCase):
 
         self.gestor.detener_proceso.assert_has_calls([
             call(1),
-            call(2)
+            call(2),
         ])
 
     def test_emergencia(self):
-        self.orquestador._Orquestador__fin_operaciones = (
-            datetime.now() + timedelta(hours=8)
-        )
-
+        self.orquestador._Orquestador__fin_operaciones = datetime.now() + timedelta(hours=8)
         self.orquestador._Orquestador__encender_todos_los_boxes()
 
-        self.assertEqual(
-            self.gestor.iniciar_proceso.call_count, 5
-        )
-
+        self.assertEqual(self.gestor.iniciar_proceso.call_count, 5)
         for box in range(1, 6):
-            self.gestor.iniciar_proceso.assert_any_call(
-                box, "emergencia"
-            )
+            self.gestor.iniciar_proceso.assert_any_call(box, "emergencia")
 
     def test_supervisor_sesion_clinica(self):
         sesion = SesionClinica(
             datetime.now(),
             datetime.now() + timedelta(hours=1),
             3,
-            "psicologo@correo.cl"
+            "psicologo@correo.cl",
         )
+        self.orquestador.iniciarProceso(sesion.nBox, sesion.supervisorEmail)
+        self.gestor.iniciar_proceso.assert_called_once_with(3, "psicologo@correo.cl")
 
-        self.orquestador.iniciarProceso(
-            sesion.nBox,
-            sesion.supervisorEmail
-        )
-
-        self.gestor.iniciar_proceso.assert_called_once_with(
-            3, "psicologo@correo.cl"
-        )
+    def test_parar_detiene_procesos_y_mediamtx(self):
+        self.orquestador.parar()
+        self.gestor.detener_todos.assert_called_once()
+        self.mediamtx.detener.assert_called_once()
 
 
 if __name__ == "__main__":

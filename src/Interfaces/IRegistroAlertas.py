@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from entidades.Alerta import Alerta
+from src.entidades.Alerta import Alerta
 
 class IRegistroAlertas(ABC):
     @abstractmethod

@@ -1,4 +1,5 @@
 import time
+import atexit
 from datetime import datetime
 
 from src.Dominio.debug import Debug
@@ -74,6 +75,16 @@ class ConexionStreaming(Filtro):
         self.__ultimoErrorObs = None
         self._data = None
 
+        atexit.register(self.stop)
+
+    def stop(self):
+        Debug.info(f"Conexion-Streaming", "Deteniendo transmision...")
+        if self.__obs is not None:
+            self.__obs.detener(self.__nBox)
+        time.sleep(2)
+        if self.__streaming is not None:
+            self.__streaming.detener()
+
     @property
     def ultimoErrorObs(self):
         """Ultimo error de OBS (None si el ultimo iniciar tuvo exito)."""
@@ -98,11 +109,12 @@ class ConexionStreaming(Filtro):
         una conexion anterior obsoleta.
         """
         nBox = data  # alias: la interfaz lo llama ``data``, el dominio ``nBox``.
+        self.__nBox = nBox
         # SCRUM-572: iniciar la transmision en el OBS del box correspondiente.
         # La logica de la notificacion y manejo de errores la maneja el adaptador OBS y el pipeline
         
         self.__obs.iniciar(nBox)
-        time.sleep(2)
+        time.sleep(3)
         # SCRUM-570: conexion en tiempo real via MediaMTX.
         try:
             conexion = self.__streaming.conectar(nBox)

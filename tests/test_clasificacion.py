@@ -9,13 +9,13 @@ import joblib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from Dominio.Filtros.clasificacion import (
+from src.Dominio.Filtros.clasificacion import (
     CARACTERISTICAS,
     CAMPOS_LLM,
     Clasificacion,
     ErrorClasificacion,
 )
-from entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
+from src.entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
 
 
 class ModeloFalso:
