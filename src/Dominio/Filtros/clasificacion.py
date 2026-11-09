@@ -36,8 +36,9 @@ import os
 from datetime import datetime
 from numbers import Real
 
-from Dominio.Filtros.filtro import Filtro
-from entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
+from src.Dominio.Filtros.filtro import Filtro
+from src.entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
+from src.Dominio.debug import Debug
 
 # Orden estable del vector que recibe el modelo. El modelo preentrenado debe
 # usar exactamente este orden de características.
@@ -72,10 +73,11 @@ class Clasificacion(Filtro):
     pasarse al constructor (útil cuando el pipeline ya los conoce).
     """
 
-    def __init__(self, modelo=None, rutaModelo=None, supervisor=None, nBox=None):
+    def __init__(self, modelo=None, rutaModelo=None, supervisor=None, nBox=None, sinModelo=False):
         self.__data = None
         self.__supervisor = supervisor
         self.__nBox = nBox
+        self.__sinModelo = sinModelo
         if modelo is not None and not callable(getattr(modelo, "predict", None)):
             raise TypeError("El modelo debe exponer un método predict(X).")
         self.__modelo = modelo if modelo is not None else self.__cargarModelo(rutaModelo)
@@ -105,6 +107,8 @@ class Clasificacion(Filtro):
                 NivelAlerta.ALTO, CategoriaAlerta.RS, supervisor, nBox, fragmento
             )
             return self.__data
+        if self.__sinModelo:
+            return None
 
         nivel, categoria = self.__predecir(llm, parametros)
         if nivel is None:
@@ -124,6 +128,12 @@ class Clasificacion(Filtro):
             or os.getenv("CLASIFICACION_MODELO_RUTA")
         )
         if not ruta:
+            if self.__sinModelo:
+                Debug.info("Clasificacion", "No se configuró el modelo de clasificación. Defina "
+                            "MODELO_CLASIFICACION_RUTA con la ruta a un archivo .joblib "
+                            "o entregue rutaModelo al crear el filtro.",
+                            Debug.warning())
+                return None
             raise ErrorClasificacion(
                 "No se configuró el modelo de clasificación. Defina "
                 "MODELO_CLASIFICACION_RUTA con la ruta a un archivo .joblib "

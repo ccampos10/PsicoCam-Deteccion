@@ -1,4 +1,5 @@
 import sys
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import MagicMock
@@ -11,7 +12,8 @@ if str(ruta_src) not in sys.path:
 
 from Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 from Interfaces.INotificacion import INotificacion
-from entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
+from Interfaces.IRegistroAlertas import IRegistroAlertas
+from src.entidades.Alerta import Alerta, CategoriaAlerta, NivelAlerta
 
 
 class TestFiltroNotificacion(unittest.TestCase):
@@ -26,30 +28,41 @@ class TestFiltroNotificacion(unittest.TestCase):
             fragmentoConversacion="Frase de riesgo detectada"
         )
         self.mock_notificador = MagicMock(spec=INotificacion)
+        self.mock_reg_alertas = MagicMock(spec=IRegistroAlertas)
 
     def test_envia_notificacion_cuando_hay_alerta(self):
-        filtro = FiltroNotificacion(notificador=self.mock_notificador)
-        
+        filtro = FiltroNotificacion(notificador=self.mock_notificador, registroAlerta=self.mock_reg_alertas)
+
         filtro.process(self.alerta_ejemplo)
 
         self.mock_notificador.send.assert_called_once_with(self.alerta_ejemplo)
+        self.mock_reg_alertas.registrar.assert_called_once_with(self.alerta_ejemplo)
         self.assertEqual(filtro.data, self.alerta_ejemplo)
 
     def test_no_envia_cuando_data_es_none(self):
-        filtro = FiltroNotificacion(notificador=self.mock_notificador)
+        filtro = FiltroNotificacion(notificador=self.mock_notificador, registroAlerta=self.mock_reg_alertas)
 
         filtro.process(None)
 
         self.mock_notificador.send.assert_not_called()
+        self.mock_reg_alertas.registrar.assert_not_called()
         self.assertIsNone(filtro.data)
 
     def test_sin_notificador_no_falla(self):
-        filtro = FiltroNotificacion(notificador=None)
+        os.environ["SMTP_HOST"] = "smtp.test.com"
+        os.environ["SMTP_USER"] = "test@test.com"
+        os.environ["SMTP_PASSWORD"] = "test"
+        filtro = FiltroNotificacion(notificador=None, registroAlerta=self.mock_reg_alertas)
 
         filtro.process(self.alerta_ejemplo)
 
+        self.mock_reg_alertas.registrar.assert_called_once_with(self.alerta_ejemplo)
+
         self.assertEqual(filtro.data, self.alerta_ejemplo)
 
+    def test_sin_registro_alerta_falla(self):
+        with self.assertRaises(Exception):
+            filtro = FiltroNotificacion(notificador=self.mock_notificador, registroAlerta=None)
 
 if __name__ == "__main__":
     unittest.main()

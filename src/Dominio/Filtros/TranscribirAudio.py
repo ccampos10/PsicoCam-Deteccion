@@ -1,7 +1,7 @@
-from Dominio.Filtros.filtro import Filtro
-from Interfaces.ITranscriptorAudio import ITranscriptorAudio
-from Interfaces.IRegistroBitacora import IRegistroBitacora
-from entidades.SegmentoTranscripcion import SegmentoTranscripcion
+from src.Dominio.Filtros.filtro import Filtro
+from src.Interfaces.ITranscriptorAudio import ITranscriptorAudio
+from src.Interfaces.IRegistroBitacora import IRegistroBitacora
+from src.entidades.SegmentoTranscripcion import SegmentoTranscripcion
 
 
 def crearTranscriptorWhisper(nombreModelo: str = "large",
@@ -11,12 +11,13 @@ def crearTranscriptorWhisper(nombreModelo: str = "large",
                              creador=None) -> ITranscriptorAudio:
     if creador is not None:
         return creador(nombreModelo, idioma, dispositivo, registroBitacora)
-    from Adaptadores.WhisperAdaptador import WhisperAdaptador
+    from src.Adaptadores.WhisperAdaptador import WhisperAdaptador
     return WhisperAdaptador(
         nombreModelo=nombreModelo,
         idioma=idioma,
         dispositivo=dispositivo,
         registroBitacora=registroBitacora,
+        precargar=True
     )
 
 

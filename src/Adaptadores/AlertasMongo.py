@@ -2,8 +2,8 @@ import os
 
 from pymongo import MongoClient
 
-from Interfaces.IRegistroAlertas import IRegistroAlertas
-from entidades.Alerta import Alerta, NivelAlerta
+from src.Interfaces.IRegistroAlertas import IRegistroAlertas
+from src.entidades.Alerta import Alerta, NivelAlerta
 
 # SCRUM-589: mapeo inverso al usado por el Backend para mostrar el nivel
 # (PsicoCam-Backend/src/services/alertaService.js: MAPA_NIVEL Rojo->Alto,

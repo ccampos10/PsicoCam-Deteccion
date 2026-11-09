@@ -3,9 +3,9 @@ from datetime import datetime
 from collections.abc import Iterable, Iterator
 import numpy as np
 
-from Dominio.Filtros.filtro import Filtro
-from entidades.TramaAudiovisual import TramaAudiovisual
-from entidades.AudioPreparado import AudioPreparado
+from src.Dominio.Filtros.filtro import Filtro
+from src.entidades.TramaAudiovisual import TramaAudiovisual
+from src.entidades.AudioPreparado import AudioPreparado
 
 
 def crearPrepararAudio(duracionVentanaSegundos: float = None,

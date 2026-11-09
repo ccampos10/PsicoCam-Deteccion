@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
-from entidades.AudioPreparado import AudioPreparado
-from entidades.SegmentoTranscripcion import SegmentoTranscripcion
+from src.entidades.AudioPreparado import AudioPreparado
+from src.entidades.SegmentoTranscripcion import SegmentoTranscripcion
 
 
 class ITranscriptorAudio(ABC):
