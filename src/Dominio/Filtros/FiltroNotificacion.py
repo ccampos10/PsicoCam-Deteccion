@@ -9,10 +9,12 @@ from src.Dominio.configuracionCorreo import cargarConfiguracionCorreo
 class FiltroNotificacion(Filtro):
     """Filtro encargado de enviar notificaciones al supervisor cuando se detecta una alerta (SCRUM-417)."""
 
-    def __init__(self, registroBitacora = None, registroAlerta = None):
-        self.__notificador = CorreoAdaptador(cargarConfiguracionCorreo(), registroBitacora)
+    def __init__(self, registroBitacora = None, registroAlerta = None, notificador = None):
+        self.__notificador = notificador if notificador is not None else CorreoAdaptador(cargarConfiguracionCorreo(), registroBitacora)
         self.__registroAlerta = registroAlerta
         self.__data = None
+        if registroAlerta is None:
+            raise Exception("Falta el adaptador de alertas.")
 
     def process(self, data: Optional[Alerta]):
         """Procesa el resultado del clasificador.

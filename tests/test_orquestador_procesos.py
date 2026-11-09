@@ -1,5 +1,6 @@
 
 import sys
+import os
 import unittest
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -17,14 +18,17 @@ from entidades.SesionClinica import SesionClinica
 class TestOrquestadorProcesos(unittest.TestCase):
 
     def setUp(self):
+        os.environ["MEDIAMTX_PATH"] = "./MediaMTX/MediaMTX.exe"
+        self.bitacora = MagicMock()
         self.adaptador_clinico = MagicMock()
         self.adaptador_operativo = MagicMock()
 
         with patch("Dominio.orquestador.GestorProcesos") as gestor:
             self.orquestador = Orquestador(
+                [1,2,3,4,5],
                 self.adaptador_clinico,
                 self.adaptador_operativo,
-                cantidad_boxes=5
+                self.bitacora
             )
             self.gestor = gestor.return_value
 

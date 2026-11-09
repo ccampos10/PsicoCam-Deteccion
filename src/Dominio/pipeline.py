@@ -1,5 +1,6 @@
 from datetime import datetime
 import time
+import os
 import atexit
 from src.Dominio.debug import Debug
 
@@ -130,7 +131,8 @@ class Pipeline:
             # # diarizacionYTranscripcion.data # Obtiene el objeto que hace referencia a los datos combinados
 
             # # Obtener el contexto de la conversacion
-            modeloLLM.process(dic, test=True)
+            testLLM = os.getenv("MODELOLLM_TEST", "false").lower() == "true"
+            modeloLLM.process(dic, test=testLLM)
             Debug.info(f"Pipeline-{self.__nBox}", modeloLLM.data)
 
             # Juntar parametros acusticos con el contexto detectado por el LLM
@@ -149,5 +151,12 @@ class Pipeline:
 
             # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
             if modeloClasificacion.data is not None:
-                filtroNotificacion = FiltroNotificacion(registroBitacora=self.__bitacora, registroAlerta = self.__alertas)
+                try:
+                    filtroNotificacion = FiltroNotificacion(registroBitacora=self.__bitacora, registroAlerta = self.__alertas)
+                except Exception as e:
+                    Debug.info(f"Pipeline-{self.__nBox}", str(e), Debug.error())
+                    error = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
+                    self.__bitacora.registrar(error)
+                    return
+
                 filtroNotificacion.process(modeloClasificacion.data)
