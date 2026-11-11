@@ -4,7 +4,7 @@ import os
 import atexit
 from src.Dominio.debug import Debug
 
-from src.Adaptadores.BitacoraMongo import BitacoraMongo
+from src.Adaptadores.BitacoraAPI import BitacoraAPI
 from src.entidades.SystemInfo import SystemInfo, NivelError
 from src.Adaptadores.AlertasMongo import AlertasMongo
 
@@ -27,7 +27,7 @@ class Pipeline:
         self.__nBox = nBox
         self.__supervisor = supervisor
         self.__stop_event = stop_event
-        self.__bitacora = BitacoraMongo()
+        self.__bitacora = BitacoraAPI()
         self.__alertas = AlertasMongo()
 
     def __continuar(self) -> bool:
