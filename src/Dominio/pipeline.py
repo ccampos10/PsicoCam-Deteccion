@@ -21,6 +21,7 @@ from src.Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 from src.Dominio.Filtros.combinacion import Combinacion
 
 from src.entidades.GrabarAudio import GrabadorAudio
+from src.Interfaces.ITransporteAudiovisual import ErrorTransporte
 
 class Pipeline:
     def __init__(self, nBox: int, supervisor: str, stop_event):
@@ -91,7 +92,22 @@ class Pipeline:
                 descartes = descartes_n
 
             # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
-            prepararAudio.process(audio.data)
+            try:
+                prepararAudio.process(audio.data)
+            except ErrorTransporte as error:
+                Debug.info(f"Pipeline-{self.__nBox}",
+                           f"Audio interrumpido durante la ventana: {error}. Reconectando...",
+                           Debug.warning())
+                # No mezclar la ventana incompleta con audio de otra conexion.
+                prepararAudio.limpiarBuffer()
+                transmision.data.cerrar()
+                audio.data = None
+                descartes = 0
+                if self.__stop_event is not None:
+                    self.__stop_event.wait(2)
+                else:
+                    time.sleep(2)
+                continue
             # prepararAudio.data # Obtiene el AudioPreparado listo para transcripcion, diarizacion y acustica
 
             # Si el bloque completo es silencio, se evita ejecutar diarizacion, transcripcion y LLM
@@ -114,9 +130,17 @@ class Pipeline:
             dic = []
             # s = segmento de audio
             for s in transcripcion.data:
+                texto = s.texto.strip()
+                if not texto:
+                    continue
                 # Por el momento nos saltamos la diarizacion
-                dic.append({"Persona 2": s.texto})
-                fragmento = f"{fragmento} {s.texto}"
+                dic.append({"Persona 2": texto})
+                fragmento = f"{fragmento} {texto}"
+            if not dic:
+                Debug.info(f"Pipeline-{self.__nBox}",
+                           "Ventana sin texto reconocido; no se analiza y se espera la siguiente.",
+                           Debug.warning())
+                continue
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
             # Obtener parametros acusticos
