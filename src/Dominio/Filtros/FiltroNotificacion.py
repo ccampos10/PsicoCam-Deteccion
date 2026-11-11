@@ -30,7 +30,7 @@ class FiltroNotificacion(Filtro):
         try:
             modo = self.__configuracion.obtenerModo()
         except Exception:
-            modo = "asignado"
+            modo = "todos"
 
         try:
             incluir_admins = self.__configuracion.incluirAdministradores()
@@ -44,8 +44,8 @@ class FiltroNotificacion(Filtro):
 
         if modo == "todos":
             agregar(os.getenv("CORREO_TODOS", correo_respaldo))
-        elif modo == "respaldo":
-            agregar(correo_respaldo)
+        elif modo == "asignado":
+            agregar(alerta.supervisor)
         else:
             agregar(correo_respaldo)
 
