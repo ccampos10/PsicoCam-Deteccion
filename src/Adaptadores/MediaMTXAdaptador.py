@@ -290,7 +290,8 @@ class MediaMTXAdaptador(IStreaming):
             estado.marcarIntento(EstadoConexion.RECONECTANDO, error.mensaje)
             self.__registrar(f"Box {nBox}: no se pudo abrir {config.url} ({error.mensaje})",
                              NivelError.ADVERTENCIA)
-            return None
+            raise Exception()
+            # return None
         except Exception as error:
             estado.marcarIntento(EstadoConexion.RECONECTANDO, f"falla inesperada: {error}")
             self.__registrar(f"Box {nBox}: falla inesperada al abrir {config.url}: {error}",

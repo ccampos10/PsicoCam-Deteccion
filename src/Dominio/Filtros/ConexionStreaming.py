@@ -62,8 +62,8 @@ class ConexionStreaming(Filtro):
                  registroBitacora=None,
                  creadorStreaming=None):
         # Solo se crea lo faltante: evita construir adaptadores desechables.
-        if obs is None:
-            obs = crearObsStreaming(registroBitacora)
+        # if obs is None:
+        #     obs = crearObsStreaming(registroBitacora)
         if streaming is None:
             streaming = crearMediaMTXStreaming(configuracionesMediaMTX,
                                                opcionesMediaMTX,
