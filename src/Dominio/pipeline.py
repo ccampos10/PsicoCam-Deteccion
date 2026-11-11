@@ -6,7 +6,7 @@ from src.Dominio.debug import Debug
 
 from src.Adaptadores.BitacoraMongo import BitacoraMongo
 from src.entidades.SystemInfo import SystemInfo, NivelError
-from src.Adaptadores.AlertasMongo import AlertasMongo
+from src.Adaptadores.AlertasAPI import AlertasAPI
 
 # Remplazar por los scripts en donde se implementa cada filtro
 from src.Dominio.Filtros.ConexionStreaming import ConexionStreaming
@@ -31,7 +31,7 @@ class Pipeline:
         self.__stop_event = stop_event
         self.__fuente = fuente            # objeto con .tramas() o generador; si es None se usa ConexionStreaming
         self.__bitacora = bitacora or BitacoraMongo()
-        self.__alertas = alertas or AlertasMongo()
+        self.__alertas = alertas or AlertasAPI()
         self.__notificador = notificador  # si es None, FiltroNotificacion usa el correo real
         self.__observador = observador    # callable(etapa: str, dato) para trazar el flujo
 

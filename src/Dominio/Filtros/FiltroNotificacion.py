@@ -4,7 +4,7 @@ import os
 from src.Interfaces.INotificacion import INotificacion
 from src.entidades.Alerta import Alerta
 from src.Adaptadores.CorreoAdaptador import CorreoAdaptador
-from src.Adaptadores.ConfiguracionesMongo import ConfiguracionesMongo
+from src.Adaptadores.ConfiguracionesAPI import ConfiguracionesAPI
 from src.Dominio.configuracionCorreo import cargarConfiguracionCorreo
 
 
@@ -14,7 +14,7 @@ class FiltroNotificacion(Filtro):
     def __init__(self, registroBitacora = None, registroAlerta = None, notificador = None, configuracion = None):
         self.__notificador = notificador if notificador is not None else CorreoAdaptador(cargarConfiguracionCorreo(), registroBitacora)
         self.__registroAlerta = registroAlerta
-        self.__configuracion = configuracion if configuracion is not None else ConfiguracionesMongo()
+        self.__configuracion = configuracion if configuracion is not None else ConfiguracionesAPI()
         self.__data = None
         if registroAlerta is None:
             raise Exception("Falta el adaptador de alertas.")
