@@ -130,9 +130,17 @@ class Pipeline:
             dic = []
             # s = segmento de audio
             for s in transcripcion.data:
+                texto = s.texto.strip()
+                if not texto:
+                    continue
                 # Por el momento nos saltamos la diarizacion
-                dic.append({"Persona 2": s.texto})
-                fragmento = f"{fragmento} {s.texto}"
+                dic.append({"Persona 2": texto})
+                fragmento = f"{fragmento} {texto}"
+            if not dic:
+                Debug.info(f"Pipeline-{self.__nBox}",
+                           "Ventana sin texto reconocido; no se analiza y se espera la siguiente.",
+                           Debug.warning())
+                continue
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
             # Obtener parametros acusticos
