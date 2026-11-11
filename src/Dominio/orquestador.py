@@ -5,8 +5,8 @@ from src.Dominio.debug import Debug
 from src.entidades.SystemInfo import SystemInfo, NivelError
 from src.Adaptadores.scrapingSMILE import ScrapingSMILE
 from src.Adaptadores.MockHorarioClinico import MockHorarioClinico
-from src.Adaptadores.HorarioOpMongo import HorarioOpMongo
-from src.Adaptadores.BitacoraMongo import BitacoraMongo
+from src.Adaptadores.HorarioOpAPI import HorarioOpAPI
+from src.Adaptadores.BitacoraAPI import BitacoraAPI
 from src.Dominio.gestorProcesos import GestorProcesos
 from src.Dominio.startMediaMTX import MediaMTX
 
@@ -28,9 +28,9 @@ class Orquestador:
         self.__sesiones_activas: list[SesionClinica] = []
         self.__sesiones_evaluadas: set[tuple] = set()
 
-        self.__bitacora = bitacora or BitacoraMongo()
+        self.__bitacora = bitacora if bitacora is not None else BitacoraAPI()
         self.__adaptador_clinico = adaptador_clinico or MockHorarioClinico()
-        self.__adaptador_operativo = adaptador_operativo or HorarioOpMongo()
+        self.__adaptador_operativo = adaptador_operativo if adaptador_operativo is not None else HorarioOpAPI()
         self.__gestorProcesos = gestor_procesos or GestorProcesos(registroBitacora=self.__bitacora)
         self.__mediamtx = mediamtx or MediaMTX()
         try:
