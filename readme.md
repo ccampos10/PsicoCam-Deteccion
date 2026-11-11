@@ -182,12 +182,12 @@ cp .env.example .env
 
 | Variable | Descripción | Ejemplo |
 | --- | --- | --- |
-| `MONGODB_URI` | URI de conexión (horario de operación y bitácora). | `mongodb://localhost:27017` |
-| `MONGODB_DATABASE` | Nombre de la base de datos. | `psicocam` |
+| `MONGODB_URI` | URI de conexión a MongoDB, utilizada para el horario de operación, la bitácora y el registro de alertas. | `mongodb://localhost:27017` |
+| `MONGODB_DATABASE` | Nombre de la base de datos utilizada por el sistema. | `psicocam` |
 | `MONGODB_HORA_OPERACION_COLLECTION` | Colección con el horario de operación. | `hora_operacion` |
 | `MONGODB_BITACORA_COLLECTION` | Colección de la bitácora. | `bitacora` |
-| `MONGO_URI` | URI de conexión para el registro de alertas. | `mongodb://127.0.0.1:27017` |
-| `MONGO_DB_NAME` | Base de datos del registro de alertas (colección `alertas`). | `psicocam` |
+
+El registro de alertas utiliza la colección `alertas`.
 
 El documento de horario de operación debe contener los campos `horaInicio` y `horaTermino`, como fechas BSON o cadenas ISO 8601.
 
