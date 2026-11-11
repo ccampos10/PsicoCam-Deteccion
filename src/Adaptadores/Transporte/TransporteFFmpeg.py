@@ -1,6 +1,7 @@
 import os
 import queue
 import shutil
+import shlex
 import subprocess
 import threading
 import time
@@ -82,12 +83,16 @@ class TransporteFFmpeg(ITransporteAudiovisual):
                 "instale una build con libSRT o use el protocolo rtsp", self.__config.url)
         comando = self.__construirComando()
         url = comando[comando.index("-i") + 1]
+        if os.getenv("MEDIAMTX_FFMPEG_DEBUG", "false").lower() == "true":
+            comando_visible = list(comando)
+            comando_visible[comando_visible.index("-i") + 1] = "<URL configurada del box>"
+            print("[FFMPEG] " + shlex.join(comando_visible), flush=True)
         try:
             proceso = subprocess.Popen(
                 comando,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=None,  # Mostrar errores sin crear una tuberia sin lector.
             )
         except FileNotFoundError:
             raise ErrorTransporte(self.SIN_FFMPEG, self.__config.url)
@@ -126,7 +131,7 @@ class TransporteFFmpeg(ITransporteAudiovisual):
     def tramas(self):
         intervalo = max(0.1, min(0.5, self.__opciones.timeoutSinDatos / 4.0))
         while True:
-            if not self.estaActivo():
+            if not self.__activo:
                 return
             try:
                 trama = self.__cola.get(timeout=intervalo)
@@ -134,7 +139,7 @@ class TransporteFFmpeg(ITransporteAudiovisual):
                 self.__controlarVivo()
                 continue
             yield trama
-            if not self.estaActivo():
+            if not self.__activo:
                 return
 
     def estaActivo(self) -> bool:
@@ -158,8 +163,9 @@ class TransporteFFmpeg(ITransporteAudiovisual):
         config = self.__config
         url = config.url
 
+        nivel = "info" if os.getenv("MEDIAMTX_FFMPEG_DEBUG", "false").lower() == "true" else "warning"
         comando = [self.__rutaFfmpeg(), "-nostdin", "-hide_banner", "-nostats",
-                   "-loglevel", "quiet"]
+                   "-loglevel", nivel]
 
         if config.protocolo == ProtocoloMediaMTX.RTSP:
             comando += ["-rtsp_transport", "tcp",
