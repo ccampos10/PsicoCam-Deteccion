@@ -51,14 +51,6 @@ class PrepararAudioFalso:
         self.data = VentanaFalsa()
 
 
-class DiarizacionFalsa:
-    def __init__(self):
-        self.data = None
-
-    def process(self, data):
-        self.data = [{0.0: "Persona1"}]
-
-
 class SegmentoFalso:
     inicio = 0.0
     texto = "hola"
@@ -139,7 +131,6 @@ class PipelineTest(unittest.TestCase):
         with patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa), \
              patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso), \
              patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso), \
-             patch("Dominio.pipeline.Diarizacion", DiarizacionFalsa), \
              patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso), \
              patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso), \
              patch("Dominio.pipeline.Sincronizacion", SincronizacionFalsa), \
@@ -176,7 +167,6 @@ class PipelineTest(unittest.TestCase):
         with patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa), \
              patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso), \
              patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso), \
-             patch("Dominio.pipeline.Diarizacion", DiarizacionFalsa), \
              patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso), \
              patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso), \
              patch("Dominio.pipeline.Sincronizacion", SincronizacionFalsa), \
