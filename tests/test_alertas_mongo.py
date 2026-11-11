@@ -62,7 +62,7 @@ class AlertasMongoTest(unittest.TestCase):
 
         adaptador = AlertasMongo(
             cliente=cliente,
-            nombre_bd="otra_base",
+            nombreBase="otra_base",
         )
 
         self.assertEqual(adaptador.nombre_bd, "otra_base")

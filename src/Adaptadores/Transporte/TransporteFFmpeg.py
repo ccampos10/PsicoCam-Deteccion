@@ -48,6 +48,9 @@ class TransporteFFmpeg(ITransporteAudiovisual):
         self.__descartadas = 0
         self.__bytesAudio = 0
         self.__indice = 0
+        # Base de medicion: se redefine al abrir la conexion, pero metricas()
+        # debe poder consultarse sin conexion establecida.
+        self.__inicioMedicion = time.monotonic()
 
     @property
     def nombre(self) -> str:

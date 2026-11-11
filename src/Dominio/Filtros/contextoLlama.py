@@ -88,6 +88,17 @@ Todos los campos deben ser booleanos JSON (true/false), sin comentarios, texto,
 explicaciones, nombres de personas, citas ni campos adicionales.
 """
 
+# SCRUM-790: fallback cuando la diarizacion no esta disponible. Se agrega al
+# prompt para que el propio modelo atribuya cada frase segun el contexto.
+PROMPT_SIN_DIARIZACION = """La transcripción llega sin etiquetas de hablante: en la sesión
+hablan dos personas, el profesional (Psicólogo) y el Paciente. Antes de evaluar
+los indicadores, atribuye cada frase a su hablante usando el contexto de la
+conversación: quien pregunta, guía la sesión o da instrucciones suele ser el
+Psicólogo; quien relata, responde o describe su vida, el Paciente. Una frase
+atribuida al Psicólogo no prueba que el Paciente presente el indicador. Si no
+puedes atribuir una frase con suficiente confianza, requiereRevision=true.
+"""
+
 
 class ErrorContextoLlama(RuntimeError):
     """El análisis no pudo completarse o su respuesta no cumple el contrato."""
@@ -138,7 +149,7 @@ class ContextoLlama(Filtro):
         """Copia del último resultado válido, o None si no existe un análisis válido."""
         return dict(self.__data) if self.__data is not None else None
 
-    def process(self, data, test=False):
+    def process(self, data, test=False, sinDiarizacion=False):
         if test:
             from src.Dominio.debug import Debug
             Debug.info("Contexto-llama", "Se estan devolviendo datos de pruebas", Debug.warning())
@@ -148,7 +159,7 @@ class ContextoLlama(Filtro):
                 "conductaPreparatoria": False,"conductaSuicida": False,"antecedentesSuicidas": False,
                 "rolesIdentificados": False,"requiereRevision": False,
             }
-            return self.__data
+            return self.data
         self.__data = None
         transcripcion = self.__validar_entrada(data)
         hablantes = {next(iter(turno)) for turno in transcripcion}
@@ -173,7 +184,7 @@ class ContextoLlama(Filtro):
             "format": esquema,
             "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 512},
             "messages": [
-                {"role": "system", "content": PROMPT_SISTEMA + "\nEsquema JSON:\n" + json.dumps(esquema, ensure_ascii=False)},
+                {"role": "system", "content": self.__contenidoSistema(sinDiarizacion) + "\nEsquema JSON:\n" + json.dumps(esquema, ensure_ascii=False)},
                 {"role": "user", "content": json.dumps({"transcripcion": transcripcion,
                                                        "rolesConocidos": roles_conocidos}, ensure_ascii=False)},
             ],
@@ -202,7 +213,15 @@ class ContextoLlama(Filtro):
         if not resultado["rolesIdentificados"]:
             resultado["requiereRevision"] = True
         self.__data = {"analisisDisponible": True, **resultado}
-        return self.__data
+        return self.data
+
+    @staticmethod
+    def __contenidoSistema(sinDiarizacion):
+        # Sin diarizacion se agrega el contexto: dos hablantes (profesional y
+        # paciente) y el modelo debe atribuir cada frase por el contexto.
+        if sinDiarizacion:
+            return PROMPT_SISTEMA + "\n" + PROMPT_SIN_DIARIZACION
+        return PROMPT_SISTEMA
 
     @classmethod
     def __validar_entrada(cls, data):
