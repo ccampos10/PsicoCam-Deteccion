@@ -364,11 +364,12 @@ class Diarizacion(Filtro):
 
 
 import numpy as np
-from pyannote.core import Annotation, SlidingWindow, SlidingWindowFeature
 
 
 class DiarizadorStreaming:
     def __init__(self, pipeline):
+        from pyannote.core import Annotation
+
         cfg = pipeline.config
         self.pipeline = pipeline
         self.sr = cfg.sample_rate
@@ -378,6 +379,8 @@ class DiarizadorStreaming:
 
     def reset(self):
         """Llamar solo al empezar una sesión nueva."""
+        from pyannote.core import Annotation
+
         self.pipeline.reset()
         self.buffer = np.zeros(0, dtype=np.float32)
         self.t0 = 0           # índice absoluto de buffer[0]
@@ -400,6 +403,8 @@ class DiarizadorStreaming:
     def procesar(self, trama):
         """Recibe una trama (cualquier tamaño) a la frecuencia del pipeline.
         Devuelve la lista de Annotation nuevas generadas (puede estar vacía)."""
+        from pyannote.core import SlidingWindow, SlidingWindowFeature
+
         self.buffer = np.concatenate([self.buffer, self._a_float32_mono(trama)])
         nuevas = []
 
