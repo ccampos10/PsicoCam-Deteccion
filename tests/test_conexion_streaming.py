@@ -9,13 +9,14 @@ Uso desde la raiz del repo:
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from Dominio.Filtros.ConexionStreaming import (
     ConexionStreaming,
-    crearConexionStreaming,
+    crearObsStreaming,
+    crearMediaMTXStreaming,
 )
 from Dominio.Filtros.filtro import Filtro
 
@@ -30,6 +31,13 @@ def crear_filtro(obs=None, streaming=None, bitacora=None):
 
 class ConexionStreamingContratoTest(unittest.TestCase):
     """QAG01: implementa Filtro con campo data y metodo process."""
+
+    def setUp(self):
+        # El filtro duerme tras iniciar OBS (estabilizacion de la transmision);
+        # en pruebas se omite la espera real.
+        self._parche = patch("Dominio.Filtros.ConexionStreaming.time.sleep")
+        self._parche.start()
+        self.addCleanup(self._parche.stop)
 
     def test_instancia_sin_type_error_e01(self):
         filtro = crear_filtro()
@@ -50,6 +58,13 @@ class ConexionStreamingContratoTest(unittest.TestCase):
 
 class ConexionStreamingProcessTest(unittest.TestCase):
     """QAG02: process(nBox) conecta via MediaMTX. QAG03: data viva continua."""
+
+    def setUp(self):
+        # El filtro duerme tras iniciar OBS (estabilizacion de la transmision);
+        # en pruebas se omite la espera real.
+        self._parche = patch("Dominio.Filtros.ConexionStreaming.time.sleep")
+        self._parche.start()
+        self.addCleanup(self._parche.stop)
 
     def test_conecta_con_el_box_indicado(self):
         obs, streaming = MagicMock(), MagicMock()
@@ -93,36 +108,33 @@ class ConexionStreamingProcessTest(unittest.TestCase):
         self.assertIsNone(filtro.process(1))
         self.assertIsNone(filtro.data)
 
-    def test_inicia_obs_del_box_y_sigue_si_obs_falla(self):
-        # SCRUM-572 dentro del filtro: no deja al box sin recepcion por un
-        # error de publicacion; el fallo queda en ultimoErrorObs (CP-10a).
+    def test_inicia_obs_del_box_indicado_y_conecta_mediamtx(self):
+        # SCRUM-572: process inicia la transmision del OBS del box antes de
+        # conectar MediaMTX. El manejo de errores de OBS lo hace el adaptador
+        # OBS y el pipeline, no este filtro (CP-10a movido de aqui).
         obs, streaming = MagicMock(), MagicMock()
-        bitacora = MagicMock()
         transporte = object()
-        obs.iniciar.side_effect = RuntimeError("OBS caido")
         streaming.conectar.return_value = transporte
-        filtro = crear_filtro(obs=obs, streaming=streaming, bitacora=bitacora)
+        filtro = crear_filtro(obs=obs, streaming=streaming)
 
         resultado = filtro.process(2)
 
         obs.iniciar.assert_called_once_with(2)
-        self.assertIsNotNone(filtro.ultimoErrorObs)
-        bitacora.registrar.assert_called_once()
         self.assertIs(resultado, transporte)
         self.assertIs(filtro.data, transporte)
 
 
-class CrearConexionStreamingTest(unittest.TestCase):
-    def test_fabrica_inyecta_creadores_sin_adaptadores_reales(self):
-        obs, streaming = MagicMock(), MagicMock()
-        filtro = crearConexionStreaming(
-            creadorObs=lambda configs, bitacora: obs,
-            creadorStreaming=lambda configs, opciones, bitacora: streaming,
+class FabricasStreamingTest(unittest.TestCase):
+    def test_fabrica_obs_inyecta_creador_sin_adaptador_real(self):
+        obs = MagicMock()
+        self.assertIs(crearObsStreaming(creador=lambda bitacora: obs), obs)
+
+    def test_fabrica_mediamtx_inyecta_creador_sin_adaptador_real(self):
+        streaming = MagicMock()
+        self.assertIs(
+            crearMediaMTXStreaming(creador=lambda configs, opciones, bitacora: streaming),
+            streaming,
         )
-        self.assertIsInstance(filtro, Filtro)
-        transporte = object()
-        streaming.conectar.return_value = transporte
-        self.assertIs(filtro.process(5), transporte)
 
 
 if __name__ == "__main__":
