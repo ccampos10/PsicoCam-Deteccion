@@ -202,7 +202,7 @@ class ContextoLlama(Filtro):
         if not resultado["rolesIdentificados"]:
             resultado["requiereRevision"] = True
         self.__data = {"analisisDisponible": True, **resultado}
-        return self.__data
+        return dict(self.__data)
 
     @classmethod
     def __validar_entrada(cls, data):
