@@ -82,7 +82,7 @@ class Pipeline:
                 if audio.data is None:
                     self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("Ocurrio un error al intentar obtener el audio", NivelError.GRAVE, datetime.now()))
                     Debug.info(f"Pipeline-{self.__nBox}", "Ocurrio un error al intentar obtener el audio", Debug.error())
-                    break
+                    continue
 
             descartes_n = transmision.data.metricas().get("descartadas", 0)
             if descartes_n > descartes:
