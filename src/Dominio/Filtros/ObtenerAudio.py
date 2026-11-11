@@ -1,4 +1,4 @@
-from src.Dominio.Filtros.filtro import Filtro
+from .filtro import Filtro
 
 
 class ObtenerAudio(Filtro):

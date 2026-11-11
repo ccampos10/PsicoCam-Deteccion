@@ -64,6 +64,23 @@ class ContextoLlamaTest(unittest.TestCase):
         enviado = json.loads(self.cliente.call_args.args[0]["messages"][1]["content"])
         self.assertEqual(enviado["transcripcion"], entrada)
 
+    def test_sin_diarizacion_agrega_el_contexto_de_dos_hablantes_al_prompt(self):
+        entrada = [{"Sin identificar": "No quiero vivir mas"},
+                   {"Sin identificar": "¿Desde cuando te sientes asi?"}]
+        self.filtro.process(entrada, sinDiarizacion=True)
+        mensajeSistema = self.cliente.call_args.args[0]["messages"][0]["content"]
+        self.assertIn("dos personas", mensajeSistema)
+        self.assertIn("contexto", mensajeSistema)
+        # La transcripcion pasa completa y sin mapeo de roles conocido.
+        enviado = json.loads(self.cliente.call_args.args[0]["messages"][1]["content"])
+        self.assertEqual(enviado["transcripcion"], entrada)
+        self.assertEqual(enviado["rolesConocidos"], {})
+
+    def test_con_diarizacion_el_prompt_no_incluye_el_fallback(self):
+        self.filtro.process(self.entrada)
+        mensajeSistema = self.cliente.call_args.args[0]["messages"][0]["content"]
+        self.assertNotIn("sin etiquetas de hablante", mensajeSistema)
+
     def test_mapa_explicito_puede_invertir_la_convencion(self):
         filtro = ContextoLlama(cliente=self.cliente,
                               roles={"Persona1": "paciente", "Persona2": "supervisor"})

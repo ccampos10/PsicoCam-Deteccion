@@ -3,7 +3,7 @@ import atexit
 from datetime import datetime
 
 from src.Dominio.debug import Debug
-from src.Dominio.Filtros.filtro import Filtro
+from .filtro import Filtro
 from src.Interfaces.IStreaming import IStreaming
 
 
@@ -73,13 +73,15 @@ class ConexionStreaming(Filtro):
         self.__streaming = streaming
         self.__bitacora = registroBitacora
         self.__ultimoErrorObs = None
+        self.__nBox = None
         self._data = None
 
         atexit.register(self.stop)
 
     def stop(self):
         Debug.info(f"Conexion-Streaming", "Deteniendo transmision...")
-        if self.__obs is not None:
+        # Si nunca se conecto un box no hay transmision OBS que detener.
+        if self.__obs is not None and self.__nBox is not None:
             self.__obs.detener(self.__nBox)
         time.sleep(2)
         if self.__streaming is not None:

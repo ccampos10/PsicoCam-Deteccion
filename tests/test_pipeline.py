@@ -1,8 +1,20 @@
+"""Unitarias del pipeline (SCRUM-790 y flujo completo con datos simulados).
+
+Los filtros pesados o con dependencias externas (MongoDB, streaming de red,
+Whisper, LLM de Ollama, clasificador y notificador de correo) se parchean.
+Diarizacion se simula con el formato real de salida [{hora: persona}], y
+Sincronizacion y Combinacion se dejan REALES para verificar la integracion
+de la diarizacion con la transcripcion.
+
+Uso desde la raiz del repo:
+  python -m unittest tests.test_pipeline -v
+"""
 import os
 import sys
 import unittest
 from datetime import datetime
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -28,16 +40,17 @@ class VentanaFalsa:
 
 
 class ConexionFalsa:
-    def __init__(self):
+    def __init__(self, *args, **kwargs):
         self.data = None
 
     def process(self, nBox):
-        self.data = object()
+        self.data = SimpleNamespace(metricas=lambda: {"descartadas": 0})
+        return self.data
 
 
 class ObtenerAudioFalso:
     def __init__(self):
-        self.data = object()
+        self.data = None
 
     def process(self, data):
         self.data = data
@@ -52,24 +65,34 @@ class PrepararAudioFalso:
 
 
 class DiarizacionFalsa:
+    """Simula la salida real de Diarizacion: [{hora: persona}]."""
+
     def __init__(self):
         self.data = None
 
     def process(self, data):
         self.data = [{0.0: "Persona1"}]
+        return self.data
+
+    def reiniciar(self):
+        self.data = None
 
 
 class SegmentoFalso:
+    """Simula un SegmentoTranscripcion con marcas relativas al bloque."""
+
     inicio = 0.0
+    fin = 1.0
     texto = "hola"
 
 
 class TranscribirAudioFalso:
-    def __init__(self):
+    def __init__(self, *args, **kwargs):
         self.data = None
 
     def process(self, data):
         self.data = [SegmentoFalso()]
+        return self.data
 
 
 class ParametrosAcusticosFalso:
@@ -80,29 +103,20 @@ class ParametrosAcusticosFalso:
         self.data = {"f0Media": 120.0, "jitter": 0.01}
 
 
-class SincronizacionFalsa:
-    def __init__(self):
-        self.data = None
-
-    def process(self, v1, v2):
-        assert v1 == [{0.0: "hola"}]
-        assert v2 == [{0.0: "Persona1"}]
-        self.data = [{"Persona1": "hola"}]
-
-
 class ContextoLlamaFalso:
-    def __init__(self):
+    def __init__(self, *args, **kwargs):
         self.data = None
 
-    def process(self, data):
+    def process(self, data, test=False, sinDiarizacion=False):
         assert data == [{"Persona1": "hola"}]
         self.data = {"esVD": True, "estaPlanificado": False}
+        return self.data
 
 
 class ClasificacionFalsa:
     ultimaEntrada = None
 
-    def __init__(self, supervisor=None, nBox=None):
+    def __init__(self, supervisor=None, nBox=None, sinModelo=False, **kwargs):
         self.supervisor = supervisor
         self.nBox = nBox
         self.data = None
@@ -116,30 +130,56 @@ class ClasificacionFalsa:
         return self.data
 
 
-class NotificadorFalso:
-    def __init__(self):
-        self.alertas = []
+class FiltroNotificacionFalso:
+    """Reemplaza al notificador real (correo + Mongo) y registra lo recibido."""
 
-    def send(self, alerta):
-        self.alertas.append(alerta)
-        return True
+    enviadas = None
+
+    def __init__(self, registroBitacora=None, registroAlerta=None, **kwargs):
+        self.registroAlerta = registroAlerta
+
+    def process(self, data):
+        type(self).enviadas.append(data)
+
+    @classmethod
+    def reiniciar(cls):
+        cls.enviadas = []
 
 
 class PipelineTest(unittest.TestCase):
 
-    def test_entrega_al_dict_de_clasificacion_y_envia_la_alerta(self):
-        notificador = NotificadorFalso()
+    def _parches(self):
+        return [
+            patch("Dominio.pipeline.BitacoraMongo", MagicMock),
+            patch("Dominio.pipeline.AlertasMongo", MagicMock),
+            patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa),
+            patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso),
+            patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso),
+            patch("Dominio.pipeline.Diarizacion", DiarizacionFalsa),
+            patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso),
+            patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso),
+            patch("Dominio.pipeline.ContextoLlama", ContextoLlamaFalso),
+            patch("Dominio.pipeline.Clasificacion", ClasificacionFalsa),
+            patch("Dominio.pipeline.FiltroNotificacion", FiltroNotificacionFalso),
+        ]
+
+    def test_entrega_al_dict_de_clasificacion_y_notifica_la_alerta(self):
+        FiltroNotificacionFalso.reiniciar()
+
+        parches = self._parches()
+        for parche in parches:
+            parche.start()
+            self.addCleanup(parche.stop)
+
         pipeline = Pipeline(
             nBox=7,
             supervisor="supervisor@ejemplo.cl",
             stop_event=EventoDeUnaIteracion(),
-            notificador=notificador,
         )
 
         with patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa), \
              patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso), \
              patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso), \
-             patch("Dominio.pipeline.Diarizacion", DiarizacionFalsa), \
              patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso), \
              patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso), \
              patch("Dominio.pipeline.Sincronizacion", SincronizacionFalsa), \
@@ -151,32 +191,41 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(set(entrada), {"clasificacionLLM", "parametros", "fragmentoConversacion"})
         self.assertEqual(entrada["clasificacionLLM"], {"esVD": True, "estaPlanificado": False})
         self.assertEqual(entrada["parametros"], {"f0Media": 120.0, "jitter": 0.01})
+        # La diarizacion (simulada) quedo integrada con la transcripcion:
+        # Sincronizacion real etiqueta la frase con el hablante marcado.
         self.assertEqual(entrada["fragmentoConversacion"], "Persona1: hola")
 
-        self.assertEqual(len(notificador.alertas), 1)
-        self.assertIsInstance(notificador.alertas[0], Alerta)
-        self.assertEqual(notificador.alertas[0].nivel, NivelAlerta.ALTO)
-        self.assertEqual(notificador.alertas[0].supervisor, "supervisor@ejemplo.cl")
+        self.assertEqual(len(FiltroNotificacionFalso.enviadas), 1)
+        alerta = FiltroNotificacionFalso.enviadas[0]
+        self.assertIsInstance(alerta, Alerta)
+        self.assertEqual(alerta.nivel, NivelAlerta.ALTO)
+        self.assertEqual(alerta.supervisor, "supervisor@ejemplo.cl")
 
-    def test_no_envia_nada_si_el_filtro_devuelve_none(self):
+    def test_no_notifica_nada_si_el_clasificador_devuelve_none(self):
+        FiltroNotificacionFalso.reiniciar()
+
         class ClasificacionSinAlerta(ClasificacionFalsa):
             def process(self, data):
                 type(self).ultimaEntrada = data
                 self.data = None
                 return None
 
-        notificador = NotificadorFalso()
+        parches = self._parches()
+        parches[-1] = patch("Dominio.pipeline.Clasificacion", ClasificacionSinAlerta)
+        for parche in parches:
+            parche.start()
+            self.addCleanup(parche.stop)
+
         pipeline = Pipeline(
             nBox=1,
             supervisor="supervisor@ejemplo.cl",
             stop_event=EventoDeUnaIteracion(),
-            notificador=notificador,
         )
+        pipeline.start()
 
         with patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa), \
              patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso), \
              patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso), \
-             patch("Dominio.pipeline.Diarizacion", DiarizacionFalsa), \
              patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso), \
              patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso), \
              patch("Dominio.pipeline.Sincronizacion", SincronizacionFalsa), \
@@ -185,6 +234,11 @@ class PipelineTest(unittest.TestCase):
             pipeline.start()
 
         self.assertEqual(notificador.alertas, [])
+        self.assertEqual(
+            ClasificacionSinAlerta.ultimaEntrada["fragmentoConversacion"],
+            "Persona1: hola",
+        )
+        self.assertEqual(FiltroNotificacionFalso.enviadas, [])
 
 
 if __name__ == "__main__":
