@@ -56,7 +56,7 @@ class Pipeline:
         prepararAudio = PrepararAudio()
         # diarizacion = Diarizacion()
         from src.Adaptadores.FasterWhisperAdaptador import FasterWhisperAdaptador
-        transcripcion = TranscribirAudio(nombreModelo="base", registroBitacora=self.__bitacora, creadorTranscriptor=FasterWhisperAdaptador)
+        transcripcion = TranscribirAudio(nombreModelo="small", registroBitacora=self.__bitacora, creadorTranscriptor=FasterWhisperAdaptador)
         modeloLLM = ContextoLlama()
         combinacion = Combinacion()
         modeloClasificacion = Clasificacion(supervisor=self.__supervisor, nBox=self.__nBox, sinModelo=True)
