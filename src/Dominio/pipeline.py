@@ -85,7 +85,7 @@ class Pipeline:
 
         # Iniciar filtros
         prepararAudio = PrepararAudio()
-        diarizacion = Diarizacion()
+        # diarizacion = Diarizacion()
         sincronizacion = Sincronizacion()
         from src.Adaptadores.FasterWhisperAdaptador import FasterWhisperAdaptador
         transcripcion = TranscribirAudio(nombreModelo="base", registroBitacora=self.__bitacora, creadorTranscriptor=FasterWhisperAdaptador)
@@ -149,12 +149,19 @@ class Pipeline:
             # Devuelve [{hablante: frase}] ordenado; si la diarizacion no esta
             # disponible, las frases van "Sin identificar" y el LLM las atribuye
             # por contexto (sinDiarizacion=True activa el prompt de fallback).
-            dic, sinDiarizacion = self.__sincronizarHablantes(
-                prepararAudio.data, diarizacion, sincronizacion, transcripcion.data)
-            fragmento = " ".join(
-                f"{hablante}: {frase}"
-                for turno in dic
-                for hablante, frase in turno.items())
+            # dic, sinDiarizacion = self.__sincronizarHablantes(
+            #    prepararAudio.data, diarizacion, sincronizacion, transcripcion.data)
+            fragmento = ""
+            dic = []
+            # s = segmento de audio
+            #fragmento = " ".join(
+            #    f"{hablante}: {frase}"
+            #    for turno in dic
+            #    for hablante, frase in turno.items())
+            for s in transcripcion.data:
+                # Por el momento nos saltamos la diarizacion
+                dic.append({"Persona 2": s.texto})
+                fragmento = f"{fragmento} {s.texto}"
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
             # Obtener parametros acusticos
@@ -166,7 +173,7 @@ class Pipeline:
 
             # Obtener el contexto de la conversacion
             testLLM = os.getenv("MODELOLLM_TEST", "false").lower() == "true"
-            modeloLLM.process(dic, test=testLLM, sinDiarizacion=sinDiarizacion)
+            modeloLLM.process(dic, test=testLLM, sinDiarizacion=True)
             self.__observar("ContextoLlama", modeloLLM.data)
             Debug.info(f"Pipeline-{self.__nBox}", modeloLLM.data)
 
