@@ -176,7 +176,16 @@ class PipelineTest(unittest.TestCase):
             supervisor="supervisor@ejemplo.cl",
             stop_event=EventoDeUnaIteracion(),
         )
-        pipeline.start()
+
+        with patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa), \
+             patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso), \
+             patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso), \
+             patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso), \
+             patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso), \
+             patch("Dominio.pipeline.Sincronizacion", SincronizacionFalsa), \
+             patch("Dominio.pipeline.ContextoLlama", ContextoLlamaFalso), \
+             patch("Dominio.pipeline.Clasificacion", ClasificacionFalsa):
+            pipeline.start()
 
         entrada = ClasificacionFalsa.ultimaEntrada
         self.assertEqual(set(entrada), {"clasificacionLLM", "parametros", "fragmentoConversacion"})
@@ -214,6 +223,17 @@ class PipelineTest(unittest.TestCase):
         )
         pipeline.start()
 
+        with patch("Dominio.pipeline.ConexionStreaming", ConexionFalsa), \
+             patch("Dominio.pipeline.ObtenerAudio", ObtenerAudioFalso), \
+             patch("Dominio.pipeline.PrepararAudio", PrepararAudioFalso), \
+             patch("Dominio.pipeline.TranscribirAudio", TranscribirAudioFalso), \
+             patch("Dominio.pipeline.ParametrosAcusticos", ParametrosAcusticosFalso), \
+             patch("Dominio.pipeline.Sincronizacion", SincronizacionFalsa), \
+             patch("Dominio.pipeline.ContextoLlama", ContextoLlamaFalso), \
+             patch("Dominio.pipeline.Clasificacion", ClasificacionSinAlerta):
+            pipeline.start()
+
+        self.assertEqual(notificador.alertas, [])
         self.assertEqual(
             ClasificacionSinAlerta.ultimaEntrada["fragmentoConversacion"],
             "Persona1: hola",

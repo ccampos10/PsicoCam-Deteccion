@@ -24,12 +24,20 @@ from src.Dominio.Filtros.combinacion import Combinacion
 from src.entidades.GrabarAudio import GrabadorAudio
 
 class Pipeline:
-    def __init__(self, nBox: int, supervisor: str, stop_event):
+    def __init__(self, nBox: int, supervisor: str, stop_event,
+                 fuente=None, bitacora=None, alertas=None, notificador=None, observador=None):
         self.__nBox = nBox
         self.__supervisor = supervisor
         self.__stop_event = stop_event
-        self.__bitacora = BitacoraMongo()
-        self.__alertas = AlertasMongo()
+        self.__fuente = fuente            # objeto con .tramas() o generador; si es None se usa ConexionStreaming
+        self.__bitacora = bitacora or BitacoraMongo()
+        self.__alertas = alertas or AlertasMongo()
+        self.__notificador = notificador  # si es None, FiltroNotificacion usa el correo real
+        self.__observador = observador    # callable(etapa: str, dato) para trazar el flujo
+
+    def __observar(self, etapa: str, dato):
+        if self.__observador is not None:
+            self.__observador(etapa, dato)
 
     def __continuar(self) -> bool:
         """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
@@ -85,22 +93,26 @@ class Pipeline:
         combinacion = Combinacion()
         modeloClasificacion = Clasificacion(supervisor=self.__supervisor, nBox=self.__nBox, sinModelo=True)
         audio = ObtenerAudio()
-        transmision = ConexionStreaming(registroBitacora=self.__bitacora) # cargar este como el ultimo filtro, para que no se descarten tramas
+        transmision = None
         # self.grabar = GrabadorAudio("captura_prepararAudio.wav", minimo_segundos=60) # SOLO PARA PRUEBAS
 
-        res = transmision.process(self.__nBox)
-        if not res:
-            self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("No se pudo iniciar la transmision", NivelError.GRAVE, datetime.now()))
-            Debug.info(f"Pipeline-{self.__nBox}", "No se pudo iniciar la transmision", Debug.error())
-            return
-        else:
+        if self.__fuente is None:
+            transmision = ConexionStreaming(registroBitacora=self.__bitacora) # cargar este como el ultimo filtro, para que no se descarten tramas
+            res = transmision.process(self.__nBox)
+            if not res:
+                self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("No se pudo iniciar la transmision", NivelError.GRAVE, datetime.now()))
+                Debug.info(f"Pipeline-{self.__nBox}", "No se pudo iniciar la transmision", Debug.error())
+                return
             Debug.info(f"Pipeline-{self.__nBox}", "Transmision iniciada")
-
-        audio.process(transmision.data)
+            audio.process(transmision.data)
+        else:
+            audio.process(self.__fuente)
         descartes = 0
 
         while self.__continuar():
             if audio.data is None:
+                if transmision is None:
+                    break
                 # Segundo intento
                 transmision.process(self.__nBox)
                 audio.process(transmision.data)
@@ -109,14 +121,17 @@ class Pipeline:
                     Debug.info(f"Pipeline-{self.__nBox}", "Ocurrio un error al intentar obtener el audio", Debug.error())
                     break
 
-            descartes_n = transmision.data.metricas().get("descartadas", 0)
-            if descartes_n > descartes:
-                self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo(f"Se descartaron {(descartes_n- descartes)*0,1} segundos de audio aproximadamente", NivelError.ADVERTENCIA, datetime.now()))
-                Debug.info(f"Pipeline-{self.__nBox}", f"Se descartaron {(descartes_n- descartes)*0,1} tramas de audio", Debug.warning())
-                descartes = descartes_n
+            if transmision is not None:
+                descartes_n = transmision.data.metricas().get("descartadas", 0)
+                if descartes_n > descartes:
+                    segundos = round((descartes_n - descartes) * 0.1, 1)
+                    self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo(f"Se descartaron {segundos} segundos de audio aproximadamente", NivelError.ADVERTENCIA, datetime.now()))
+                    Debug.info(f"Pipeline-{self.__nBox}", f"Se descartaron {segundos} segundos de audio", Debug.warning())
+                    descartes = descartes_n
 
             # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
             prepararAudio.process(audio.data)
+            self.__observar("PrepararAudio", prepararAudio.data)
             # prepararAudio.data # Obtiene el AudioPreparado listo para transcripcion, diarizacion y acustica
 
             # Si el bloque completo es silencio, se evita ejecutar diarizacion, transcripcion y LLM
@@ -127,6 +142,7 @@ class Pipeline:
 
             # Realizar la transcripción
             transcripcion.process(prepararAudio.data)
+            self.__observar("TranscribirAudio", transcripcion.data)
             # transcripcion.data # Obtiene el objeto que hace referencia a la transcripción
 
             # Realizar la diarizacion y sincronizarla con la transcripcion (SCRUM-790).
@@ -144,16 +160,19 @@ class Pipeline:
             # Obtener parametros acusticos
             parametrosAcusticos = ParametrosAcusticos()
             parametrosAcusticos.process(prepararAudio.data)
+            self.__observar("ParametrosAcusticos", parametrosAcusticos.data)
             Debug.info(f"Pipeline-{self.__nBox}", parametrosAcusticos.data)
             # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los parametros acusticos
 
             # Obtener el contexto de la conversacion
             testLLM = os.getenv("MODELOLLM_TEST", "false").lower() == "true"
             modeloLLM.process(dic, test=testLLM, sinDiarizacion=sinDiarizacion)
+            self.__observar("ContextoLlama", modeloLLM.data)
             Debug.info(f"Pipeline-{self.__nBox}", modeloLLM.data)
 
             # Juntar parametros acusticos con el contexto detectado por el LLM
             combinacion.process(modeloLLM.data, parametrosAcusticos.data)
+            self.__observar("Combinacion", combinacion.data)
             # combinacion.data sigue el formato {"parametros": {...}, "clasificacionLLM": {...}}
 
             # Aplicar el modelo de clasificacion
@@ -161,12 +180,13 @@ class Pipeline:
                 **combinacion.data,
                 "fragmentoConversacion": fragmento,
             })
+            self.__observar("Clasificacion", modeloClasificacion.data)
             Debug.info(f"Pipeline-{self.__nBox}", modeloClasificacion.data)
 
             # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
             if modeloClasificacion.data is not None:
                 try:
-                    filtroNotificacion = FiltroNotificacion(registroBitacora=self.__bitacora, registroAlerta = self.__alertas)
+                    filtroNotificacion = FiltroNotificacion(registroBitacora=self.__bitacora, registroAlerta=self.__alertas, notificador=self.__notificador)
                 except Exception as e:
                     Debug.info(f"Pipeline-{self.__nBox}", str(e), Debug.error())
                     error = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
@@ -174,3 +194,4 @@ class Pipeline:
                     return
 
                 filtroNotificacion.process(modeloClasificacion.data)
+                self.__observar("FiltroNotificacion", modeloClasificacion.data)
