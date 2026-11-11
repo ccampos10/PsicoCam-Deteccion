@@ -76,6 +76,7 @@ class AlertasMongo(IRegistroAlertas):
             "clasificacion": "",
             "correo_destino": alerta.supervisor,
             "fecha_hora_clas": "",
+            "evaluado_por": "",
             "conversacion": (
                 [{"persona": "desconocido", "frase": fragmento, "detectado": True}]
                 if fragmento else []
