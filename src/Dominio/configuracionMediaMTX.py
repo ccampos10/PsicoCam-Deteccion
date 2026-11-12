@@ -4,6 +4,7 @@ from src.entidades.ConfiguracionBoxMediaMTX import ConfiguracionBoxMediaMTX, Pro
 from src.entidades.OpcionesMediaMTX import OpcionesMediaMTX
 
 CANTIDAD_BOXES = 5
+SALA_ESPEJO = -1
 
 
 def cargarConfiguracionesMediamtx(cantidadBoxes: int = CANTIDAD_BOXES) -> dict:
@@ -24,14 +25,15 @@ def cargarConfiguracionesMediamtx(cantidadBoxes: int = CANTIDAD_BOXES) -> dict:
     latenciaMs = _entero("MEDIAMTX_LATENCIA_MS", ConfiguracionBoxMediaMTX.LATENCIA_MS_POR_DEFECTO)
 
     configuraciones = {}
-    for nBox in range(1, cantidadBoxes + 1):
-        hostBox = _texto(f"MEDIAMTX_HOST_BOX{nBox}") or host
+    for nBox in _boxes_controlados(cantidadBoxes):
+        sufijo = _sufijo_box(nBox)
+        hostBox = _texto(f"MEDIAMTX_HOST_{sufijo}") or host
         if not hostBox:
             continue
-        canal = _texto(f"MEDIAMTX_CANAL_BOX{nBox}")
+        canal = _texto(f"MEDIAMTX_CANAL_{sufijo}")
         if not canal:
             continue
-        puerto = _entero(f"MEDIAMTX_PUERTO_BOX{nBox}", puertoGeneral)
+        puerto = _entero(f"MEDIAMTX_PUERTO_{sufijo}", puertoGeneral)
         configuraciones[nBox] = ConfiguracionBoxMediaMTX(
             nBox=nBox,
             host=hostBox,
@@ -71,12 +73,32 @@ def cargarOpcionesMediaMTX() -> OpcionesMediaMTX:
 
 def boxesSinConfigurar(cantidadBoxes: int = CANTIDAD_BOXES) -> list:
     """Boxes que quedaron fuera porque no tienen host o canal configurado."""
-    return [nBox for nBox in range(1, cantidadBoxes + 1)
+    return [nBox for nBox in _boxes_controlados(cantidadBoxes)
             if nBox not in cargarConfiguracionesMediamtx(cantidadBoxes)]
 
 
 def resumenConfiguraciones(configuraciones: dict) -> list:
     return [config.descripcion for config in configuraciones.values()]
+
+
+def _boxes_controlados(cantidadBoxes: int) -> list[int]:
+    valor = _texto("PSICOCAM_BOXES")
+    if valor is None:
+        return list(range(1, cantidadBoxes + 1))
+
+    boxes = []
+    for elemento in valor.split(","):
+        try:
+            n_box = int(elemento.strip())
+        except ValueError:
+            continue
+        if n_box not in boxes:
+            boxes.append(n_box)
+    return boxes
+
+
+def _sufijo_box(nBox: int) -> str:
+    return "SALA_ESPEJO" if nBox == SALA_ESPEJO else f"BOX{nBox}"
 
 
 def _texto(nombre: str) -> str:

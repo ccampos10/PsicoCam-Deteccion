@@ -1,5 +1,4 @@
 from datetime import datetime
-import time
 import os
 import atexit
 from src.Dominio.debug import Debug
@@ -12,16 +11,12 @@ from src.Adaptadores.AlertasAPI import AlertasAPI
 from src.Dominio.Filtros.ConexionStreaming import ConexionStreaming
 from src.Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from src.Dominio.Filtros.PrepararAudio import PrepararAudio
-from src.Dominio.Filtros.diarizacion import Diarizacion
-from src.Dominio.Filtros.sincronizacion import Sincronizacion
 from src.Dominio.Filtros.TranscribirAudio import TranscribirAudio
 from src.Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
 from src.Dominio.Filtros.contextoLlama import ContextoLlama
 from src.Dominio.Filtros.clasificacion import Clasificacion
 from src.Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 from src.Dominio.Filtros.combinacion import Combinacion
-
-from src.entidades.GrabarAudio import GrabadorAudio
 
 class Pipeline:
     def __init__(self, nBox: int, supervisor: str, stop_event,
@@ -54,29 +49,6 @@ class Pipeline:
         if hasattr(self, "grabar") and self.grabar is not None:
             self.grabar.cerrar()
 
-    def __sincronizarHablantes(self, ventana, diarizacion, sincronizacion, segmentos):
-        """Integra la diarizacion con la transcripcion (SCRUM-790).
-
-        Devuelve (turnos, sinDiarizacion): turnos es una lista [{hablante: frase}]
-        ordenada por tiempo y sinDiarizacion indica si hubo que recurrir al
-        fallback, en el que el LLM atribuye cada frase por el contexto del prompt.
-        """
-        try:
-            diarizacion.process(ventana)
-            sincronizacion.process(segmentos, diarizacion.data)
-            if sincronizacion.data:
-                return list(sincronizacion.data), False
-            Debug.info(f"Pipeline-{self.__nBox}", "La diarizacion no marco hablantes en este bloque", Debug.warning())
-        except Exception as error:
-            Debug.info(f"Pipeline-{self.__nBox}", f"Diarizacion no disponible: {error}", Debug.warning())
-            diarizacion.reiniciar()
-
-        # Fallback (SCRUM-790): sin etiquetas de hablante confiables. El prompt
-        # del LLM indica que en la transcripcion hablan dos personas, el
-        # profesional y el paciente, y que debe atribuir cada frase por contexto.
-        turnos = [{"Sin identificar": s.texto} for s in segmentos]
-        return turnos, True
-
     def start(self):
         """
         Indagar en como obtener el flujo de audio y video, hay que crear fragmentos de x segundos, o se puede trabajar con ellos en streaming.
@@ -85,10 +57,12 @@ class Pipeline:
 
         # Iniciar filtros
         prepararAudio = PrepararAudio()
-        # diarizacion = Diarizacion()
-        sincronizacion = Sincronizacion()
         from src.Adaptadores.FasterWhisperAdaptador import FasterWhisperAdaptador
-        transcripcion = TranscribirAudio(nombreModelo="base", registroBitacora=self.__bitacora, creadorTranscriptor=FasterWhisperAdaptador)
+        transcripcion = TranscribirAudio(
+            nombreModelo=os.getenv("WHISPER_MODEL", "large-v3"),
+            registroBitacora=self.__bitacora,
+            creadorTranscriptor=FasterWhisperAdaptador,
+        )
         modeloLLM = ContextoLlama()
         combinacion = Combinacion()
         modeloClasificacion = Clasificacion(supervisor=self.__supervisor, nBox=self.__nBox, sinModelo=True)
@@ -143,24 +117,22 @@ class Pipeline:
             # Realizar la transcripción
             transcripcion.process(prepararAudio.data)
             self.__observar("TranscribirAudio", transcripcion.data)
+            if not transcripcion.data:
+                Debug.info(
+                    f"Pipeline-{self.__nBox}",
+                    "Whisper no produjo texto para esta ventana; se continua con la siguiente.",
+                    Debug.warning(),
+                )
+                continue
             # transcripcion.data # Obtiene el objeto que hace referencia a la transcripción
 
-            # Realizar la diarizacion y sincronizarla con la transcripcion (SCRUM-790).
-            # Devuelve [{hablante: frase}] ordenado; si la diarizacion no esta
-            # disponible, las frases van "Sin identificar" y el LLM las atribuye
-            # por contexto (sinDiarizacion=True activa el prompt de fallback).
-            # dic, sinDiarizacion = self.__sincronizarHablantes(
-            #    prepararAudio.data, diarizacion, sincronizacion, transcripcion.data)
+            # La diarizacion no forma parte del despliegue institucional actual.
+            # El LLM recibe las frases como intervenciones del paciente y aplica
+            # el prompt de contexto configurado para este flujo.
             fragmento = ""
             dic = []
-            # s = segmento de audio
-            #fragmento = " ".join(
-            #    f"{hablante}: {frase}"
-            #    for turno in dic
-            #    for hablante, frase in turno.items())
             for s in transcripcion.data:
-                # Por el momento nos saltamos la diarizacion
-                dic.append({"Persona 2": s.texto})
+                dic.append({"Paciente": s.texto})
                 fragmento = f"{fragmento} {s.texto}"
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
