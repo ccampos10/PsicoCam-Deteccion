@@ -116,17 +116,11 @@ class ConexionStreaming(Filtro):
         # self.__obs.iniciar(nBox)
         # time.sleep(3)
         # SCRUM-570: conexion en tiempo real via MediaMTX.
-        i = 0
-        while i < 40:
-            try:
-                conexion = self.__streaming.conectar(nBox)
-                i = 40
-                break
-            except Exception:
-                i = i+1
-                if i == 40:
-                    Debug.info("Filtro-Streaming", "Ocurrio un error con MediaMTX", Debug.error())
-                    conexion = None
+        try:
+            conexion = self.__streaming.conectar(nBox)
+        except Exception:
+            Debug.info("Filtro-Streaming", "Ocurrio un error con MediaMTX", Debug.error())
+            conexion = None
         if conexion is None:
             # SCRUM-599: no dejar referencia obsoleta ante un fallo.
             self._data = None
