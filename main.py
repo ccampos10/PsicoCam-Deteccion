@@ -3,6 +3,7 @@ import os
 from dotenv import load_dotenv
 from src.Dominio.orquestador import Orquestador
 from src.Adaptadores.scrapingSMILE import ScrapingSMILE
+from src.Dominio.debug import Debug
 
 # Box -1 corresponde a la sala espejo.
 BOXS_CONTROLADOS = [-1, 1, 2, 3, 4, 5]
@@ -44,13 +45,16 @@ def validarDotEnv():
 def main():
     load_dotenv()
     validarDotEnv()
-    erpTest = os.getenv("SMILE_TEST", "false").lower() == "true"
-    orq = Orquestador(
-        cargarBoxesControlados(),
-        adaptador_clinico=ScrapingSMILE() if not erpTest else None,
-    )
-    atexit.register(orq.parar)
-    orq.ejecutar()
+    try:
+        erpTest = os.getenv("SMILE_TEST", "false").lower() == "true"
+        orq = Orquestador(
+            cargarBoxesControlados(),
+            adaptador_clinico=ScrapingSMILE() if not erpTest else None,
+        )
+        atexit.register(orq.parar)
+        orq.ejecutar()
+    except Exception as e:
+        Debug.info("Main", f"Ocurrió un error inesperado en el proceso principal: {str(e)}", Debug.erro())
 
 if __name__ == "__main__":
     main()
