@@ -131,6 +131,12 @@ Se definen en un archivo `.env` en la raíz del proyecto. Se puede partir copian
 cp .env.example .env
 ```
 
+Al iniciar `main.py`, se validan las variables del entorno, sus rangos y las rutas
+obligatorias de MediaMTX y del modelo. Las credenciales de SMILE y su clave
+privada solo se exigen cuando corresponden. Las opciones con valores por defecto
+pueden omitirse. Un error identifica la variable afectada; la validación no
+comprueba la conectividad ni la autenticación de los servicios.
+
 **Ejecutable de MediaMTX**
 
 | Variable | Descripción | Ejemplo |
