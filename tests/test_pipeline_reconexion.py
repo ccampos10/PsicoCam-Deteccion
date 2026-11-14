@@ -91,7 +91,7 @@ class PipelineReconexionTest(unittest.TestCase):
         self.assertEqual(conexion.nBox, 1)
         bitacora.registrar.assert_not_called()
 
-    def test_error_de_ollama_omite_ventana_y_pipeline_continua(self):
+    def test_omite_transcripcion_vacia_y_continua_ante_error_ollama(self):
         class Evento:
             detenido = False
 
@@ -111,9 +111,13 @@ class PipelineReconexionTest(unittest.TestCase):
 
         class TranscribirAudioFalsa:
             def __init__(self, *args, **kwargs):
-                pass
+                self.llamadas = 0
 
             def process(self, audio):
+                self.llamadas += 1
+                if self.llamadas == 1:
+                    self.data = [SimpleNamespace(texto="  ")]
+                    return
                 self.data = [SimpleNamespace(texto="Hola")]
 
         class ContextoLlamaFalso:
@@ -154,13 +158,16 @@ class PipelineReconexionTest(unittest.TestCase):
         stop_event = Evento()
         contexto = ContextoLlamaFalso()
         combinacion = CombinacionFalsa()
+        transcripcion = TranscribirAudioFalsa()
         dependencias = {
             "src.Dominio.Filtros.ConexionStreaming": {
                 "ConexionStreaming": ConexionStreamingFalsa,
             },
             "src.Dominio.Filtros.ObtenerAudio": {"ObtenerAudio": AudioFalso},
             "src.Dominio.Filtros.PrepararAudio": {"PrepararAudio": PrepararAudioFalso},
-            "src.Dominio.Filtros.TranscribirAudio": {"TranscribirAudio": TranscribirAudioFalsa},
+            "src.Dominio.Filtros.TranscribirAudio": {
+                "TranscribirAudio": lambda *args, **kwargs: transcripcion,
+            },
             "src.Dominio.Filtros.parametrosAcusticos": {
                 "ParametrosAcusticos": ParametrosAcusticosFalsos,
             },
@@ -204,6 +211,7 @@ class PipelineReconexionTest(unittest.TestCase):
                 sys.modules.pop(nombre_modulo, None)
 
         self.assertEqual(contexto.llamadas, 2)
+        self.assertEqual(transcripcion.llamadas, 3)
         self.assertEqual(combinacion.llamadas, 1)
         bitacora.registrar.assert_called_once()
         self.assertEqual(

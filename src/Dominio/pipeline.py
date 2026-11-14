@@ -146,8 +146,18 @@ class Pipeline:
             fragmento = ""
             dic = []
             for s in transcripcion.data:
-                dic.append({"Paciente": s.texto})
-                fragmento = f"{fragmento} {s.texto}"
+                texto = s.texto
+                if not isinstance(texto, str) or not texto.strip():
+                    continue
+                dic.append({"Paciente": texto})
+                fragmento = f"{fragmento} {texto}"
+            if not dic:
+                Debug.info(
+                    f"Pipeline-{self.__nBox}",
+                    "Whisper solo produjo texto vacio; se continua con la siguiente ventana.",
+                    Debug.warning(),
+                )
+                continue
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
             # Obtener parametros acusticos
