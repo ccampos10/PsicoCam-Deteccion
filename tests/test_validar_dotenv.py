@@ -33,6 +33,21 @@ class TestValidarDotEnv(unittest.TestCase):
             self.validar()
         salida.assert_called_once_with("El entorno está correctamente configurado.")
 
+    def test_sin_ruta_de_modelo(self):
+        entorno = {nombre: valor for nombre, valor in self.entorno.items()
+                   if nombre != "MODELO_CLASIFICACION_RUTA"}
+        with patch.dict(os.environ, entorno, clear=True), patch("os.path.isfile", return_value=True):
+            validarDotEnv()
+        self.validar({"MODELO_CLASIFICACION_RUTA": "", "CLASIFICACION_MODELO_RUTA": ""})
+
+    def test_ruta_de_modelo_configurada_debe_existir(self):
+        for nombre in ("MODELO_CLASIFICACION_RUTA", "CLASIFICACION_MODELO_RUTA"):
+            entorno = {**self.entorno, "MODELO_CLASIFICACION_RUTA": "", nombre: "inexistente.joblib"}
+            with self.subTest(nombre=nombre), patch.dict(os.environ, entorno, clear=True), \
+                patch("os.path.isfile", side_effect=lambda ruta: ruta != "inexistente.joblib"):
+                with self.assertRaisesRegex(ValueError, nombre):
+                    validarDotEnv()
+
     def test_falta_credencial_y_no_expone_valores(self):
         with self.assertRaisesRegex(ValueError, "API_PASSWORD"):
             self.validar({"API_PASSWORD": ""})

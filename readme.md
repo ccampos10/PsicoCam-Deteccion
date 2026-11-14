@@ -131,8 +131,9 @@ Se definen en un archivo `.env` en la raíz del proyecto. Se puede partir copian
 cp .env.example .env
 ```
 
-Al iniciar `main.py`, se validan las variables del entorno, sus rangos y las rutas
-obligatorias de MediaMTX y del modelo. Las credenciales de SMILE y su clave
+Al iniciar `main.py`, se validan las variables del entorno, sus rangos y la ruta
+obligatoria de MediaMTX. Si se configura una ruta del modelo, también se valida.
+Las credenciales de SMILE y su clave
 privada solo se exigen cuando corresponden. Las opciones con valores por defecto
 pueden omitirse. Un error identifica la variable afectada; la validación no
 comprueba la conectividad ni la autenticación de los servicios.
@@ -222,9 +223,10 @@ El documento de horario de operación debe contener los campos `horaInicio` y `h
 
 | Variable | Descripción | Ejemplo |
 | --- | --- | --- |
-| `MODELO_CLASIFICACION_RUTA` | Ruta obligatoria al modelo preentrenado guardado con `joblib`. El filtro no entrena modelos en tiempo de ejecución. | `./modelos/clasificacion.joblib` |
+| `MODELO_CLASIFICACION_RUTA` | Ruta opcional al modelo preentrenado guardado con `joblib`. El filtro no entrena modelos en tiempo de ejecución. | `./modelos/clasificacion.joblib` |
 
 El modelo debe haberse entrenado con el vector de características en el orden definido en `clasificacion.py` y exponer `predict(X)`.
+Sin un modelo configurado, el pipeline solo genera alertas directas de violencia o planificación suicida; no predice las demás.
 
 La URL de lectura de cada box por SRT se construye como `srt://<host>:<puerto>?streamid=read:<canal>&mode=caller&latency=<microsegundos>`.
 

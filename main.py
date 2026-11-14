@@ -110,8 +110,6 @@ def validarDotEnv():
         archivo("MODELO_CLASIFICACION_RUTA")
     elif texto("CLASIFICACION_MODELO_RUTA"):
         archivo("CLASIFICACION_MODELO_RUTA")
-    else:
-        raise ValueError("MODELO_CLASIFICACION_RUTA: debe tener un valor configurado")
 
     for nombre in ("API_CORREO", "API_PASSWORD", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"):
         texto(nombre, obligatorio=True)
