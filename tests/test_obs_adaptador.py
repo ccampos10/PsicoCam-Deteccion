@@ -1,8 +1,9 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from src.Adaptadores.ObsAdaptador import ObsAdaptador
+from src.entidades.SystemInfo import NivelError
 
 
 def crear_adaptador(cliente):
@@ -50,6 +51,34 @@ class ObsAdaptadorIniciarTest(unittest.TestCase):
         self.assertFalse(adaptador.iniciar(1))
 
         adaptador._ObsAdaptador__registroBitacora.registrar.assert_called_once()
+
+
+class ObsAdaptadorDescubrimientoTest(unittest.TestCase):
+    @patch(
+        "src.Adaptadores.ObsAdaptador.obs.ReqClient",
+        side_effect=PermissionError("autenticación OBS rechazada"),
+    )
+    def test_auth_rechazada_no_se_propaga_si_bitacora_cae(self, crear_cliente):
+        adaptador = crear_adaptador(Mock())
+        bitacora = adaptador._ObsAdaptador__registroBitacora
+        bitacora.registrar.side_effect = ConnectionError("Bitácora caída")
+
+        resultado = adaptador._ObsAdaptador__identificarBox(
+            "192.168.1.20",
+            4455,
+            None,
+        )
+
+        self.assertIsNone(resultado)
+        crear_cliente.assert_called_once_with(
+            host="192.168.1.20",
+            port=4455,
+            password=None,
+            timeout=3,
+        )
+        bitacora.registrar.assert_called_once()
+        error = bitacora.registrar.call_args.args[0]
+        self.assertEqual(error.nivel, NivelError.ADVERTENCIA)
 
 
 if __name__ == "__main__":
