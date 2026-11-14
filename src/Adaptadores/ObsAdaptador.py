@@ -147,7 +147,10 @@ class ObsAdaptador(IStreaming):
     def __registrarError(self, descripcion: str, nivel: NivelError):
         error = SystemInfo(descripcion, nivel, datetime.now())
         if self.__registroBitacora:
-            self.__registroBitacora.registrar(error)
+            try:
+                self.__registroBitacora.registrar(error)
+            except Exception as e:
+                Debug.info("Obs", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
 
         nivel_debug = None
         if nivel == NivelError.GRAVE:

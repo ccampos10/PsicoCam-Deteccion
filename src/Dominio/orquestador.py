@@ -36,7 +36,10 @@ class Orquestador:
         try:
             self.__mediamtx.iniciarMediaMTX()
         except Exception as e:
-            self.__bitacora.registrar(e)
+            try:
+                self.__bitacora.registrar(e)
+            except Exception as bitacora_error:
+                Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
             Debug.info("Orquestador", getattr(e, "descripcion", str(e)), Debug.error())
             exit()
 
@@ -70,7 +73,10 @@ class Orquestador:
         except Exception as e:
             ahora = datetime.now()
             msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
-            self.__bitacora.registrar(msg)
+            try:
+                self.__bitacora.registrar(msg)
+            except Exception as bitacora_error:
+                Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
             Debug.info("Orquestador", str(e), Debug.error())
             Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
             inicio = ahora.replace(hour=9, minute=0, second=0, microsecond=0)
@@ -153,7 +159,10 @@ class Orquestador:
             self.__actualizar_programacion()
         except Exception as e:
             msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-            self.__bitacora.registrar(msg)
+            try:
+                self.__bitacora.registrar(msg)
+            except Exception as bitacora_error:
+                Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
             self.__encender_todos_los_boxes()
 
         while True:
@@ -185,7 +194,10 @@ class Orquestador:
                     self.__actualizar_programacion()
                 except Exception as e:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
+                    try:
+                        self.__bitacora.registrar(msg)
+                    except Exception as bitacora_error:
+                        Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     self.__encender_todos_los_boxes()
                 continue
 
@@ -210,7 +222,10 @@ class Orquestador:
                     ]
                 except Exception as e:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
+                    try:
+                        self.__bitacora.registrar(msg)
+                    except Exception as bitacora_error:
+                        Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     self.__encender_todos_los_boxes()
                     continue
 
@@ -238,7 +253,10 @@ class Orquestador:
                     self.__actualizar_programacion()
                 except Exception as e:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
+                    try:
+                        self.__bitacora.registrar(msg)
+                    except Exception as bitacora_error:
+                        Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     self.__encender_todos_los_boxes()
 
                 continue
