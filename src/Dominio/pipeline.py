@@ -92,7 +92,7 @@ class Pipeline:
         descartes = 0
 
         while self.__continuar():
-            if audio.data is None:
+            if audio.data is None or transmision.data is None or transmision.data.metricas().get("leyendoAudio", False) is False or transmision.data.estaActivo() is False:
                 if transmision is None:
                     break
                 # Segundo intento
@@ -106,19 +106,31 @@ class Pipeline:
                     Debug.info(f"Pipeline-{self.__nBox}", "Ocurrio un error al intentar obtener el audio", Debug.error())
                     break
 
-            if transmision is not None:
-                descartes_n = transmision.data.metricas().get("descartadas", 0)
-                if descartes_n > descartes:
-                    segundos = round((descartes_n - descartes) * 0.1, 1)
-                    try:
-                        self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo(f"Se descartaron {segundos} segundos de audio aproximadamente", NivelError.ADVERTENCIA, datetime.now()))
-                    except Exception as e:
-                        Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
-                    Debug.info(f"Pipeline-{self.__nBox}", f"Se descartaron {segundos} segundos de audio", Debug.warning())
-                    descartes = descartes_n
+            if transmision is not None and transmision.data is not None:
+                try:
+                    descartes_n = transmision.data.metricas().get("descartadas", 0)
+                    if descartes_n > descartes:
+                        segundos = round((descartes_n - descartes) * 0.1, 1)
+                        try:
+                            self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo(f"Se descartaron {segundos} segundos de audio aproximadamente", NivelError.ADVERTENCIA, datetime.now()))
+                        except Exception as e:
+                            Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
+                        Debug.info(f"Pipeline-{self.__nBox}", f"Se descartaron {segundos} segundos de audio", Debug.warning())
+                        descartes = descartes_n
+                except Exception as e:
+                    Debug.info(f"Pipeline-{self.__nBox}", "Ocurrio un error con la conexion de streaming")
+                    continue
 
             # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
-            prepararAudio.process(audio.data)
+            try:
+                prepararAudio.process(audio.data)
+            except Exception as e:
+                Debug.info(f"Pipeline-{self.__nBox}", "Ocurio un error inesperado al intentar obtener la ventana de audio.", Debug.error())
+                try:
+                    self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("Ocurio un error inesperado al intentar obtener la ventana de audio.", NivelError.GRAVE, datetime.now()))
+                except Exception as e:
+                    Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
+                continue
             self.__observar("PrepararAudio", prepararAudio.data)
             # prepararAudio.data # Obtiene el AudioPreparado listo para transcripcion, diarizacion y acustica
 

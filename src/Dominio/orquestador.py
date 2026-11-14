@@ -35,7 +35,7 @@ class Orquestador:
         self.__estadoReinicio: dict[int, dict] = {}
 
         self.__bitacora = bitacora if bitacora is not None else BitacoraAPI()
-        self.__adaptador_clinico = adaptador_clinico or ScrapingSMILE()
+        self.__adaptador_clinico = adaptador_clinico or MockHorarioClinico()
         self.__adaptador_operativo = adaptador_operativo if adaptador_operativo is not None else HorarioOpAPI()
         self.__gestorProcesos = gestor_procesos or GestorProcesos(registroBitacora=self.__bitacora)
         self.__mediamtx = mediamtx or MediaMTX()
