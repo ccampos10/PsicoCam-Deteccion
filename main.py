@@ -200,9 +200,9 @@ def validarDotEnv():
     print("El entorno está correctamente configurado.")
 
 def main():
-    load_dotenv()
-    validarDotEnv()
     try:
+        load_dotenv()
+        validarDotEnv()
         erpTest = os.getenv("SMILE_TEST", "false").lower() == "true"
         orq = Orquestador(
             cargarBoxesControlados(),
@@ -211,7 +211,14 @@ def main():
         atexit.register(orq.parar)
         orq.ejecutar()
     except Exception as e:
-        Debug.info("Main", f"Ocurrió un error inesperado en el proceso principal: {str(e)}", Debug.erro())
+        Debug.info(
+            "Main",
+            f"No se pudo iniciar o ejecutar el servicio: {str(e)}",
+            Debug.error(),
+            onlyOnVerbose=False,
+        )
+        return 1
+    return 0
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

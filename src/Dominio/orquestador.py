@@ -47,7 +47,7 @@ class Orquestador:
             except Exception as bitacora_error:
                 Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
             Debug.info("Orquestador", getattr(e, "descripcion", str(e)), Debug.error())
-            exit()
+            raise
 
     @staticmethod
     def __clave_sesion(sesion: SesionClinica) -> tuple:
@@ -167,13 +167,27 @@ class Orquestador:
             Debug.info("Orquestador", f"Operaciones definidas desde {inicio} hasta {fin}")
         except Exception as e:
             ahora = datetime.now()
-            msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
-            try:
-                self.__bitacora.registrar(msg)
-            except Exception as bitacora_error:
-                Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
-            Debug.info("Orquestador", str(e), Debug.error())
-            Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
+            estado_http = getattr(getattr(e, "response", None), "status_code", None)
+            if estado_http == 401:
+                Debug.info(
+                    "Orquestador",
+                    "La API rechazo las credenciales (HTTP 401); se omite la bitacora remota.",
+                    Debug.error(),
+                    onlyOnVerbose=False,
+                )
+            else:
+                msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
+                try:
+                    self.__bitacora.registrar(msg)
+                except Exception as bitacora_error:
+                    Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
+                Debug.info("Orquestador", str(e), Debug.error())
+            Debug.info(
+                "Orquestador",
+                "Configurando el horario de operacion en 9:00 a 22:00",
+                Debug.warning(),
+                onlyOnVerbose=False,
+            )
             inicio = ahora.replace(hour=9, minute=0, second=0, microsecond=0)
             fin = ahora.replace(hour=22, minute=0, second=0, microsecond=0)
 

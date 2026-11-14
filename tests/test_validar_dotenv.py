@@ -35,7 +35,7 @@ class TestValidarDotEnv(unittest.TestCase):
 
     def test_sin_ruta_de_modelo(self):
         entorno = {nombre: valor for nombre, valor in self.entorno.items()
-                   if nombre != "MODELO_CLASIFICACION_RUTA"}
+                if nombre != "MODELO_CLASIFICACION_RUTA"}
         with patch.dict(os.environ, entorno, clear=True), patch("os.path.isfile", return_value=True):
             validarDotEnv()
         self.validar({"MODELO_CLASIFICACION_RUTA": "", "CLASIFICACION_MODELO_RUTA": ""})
@@ -116,10 +116,12 @@ class TestValidarDotEnv(unittest.TestCase):
 
     def test_main_no_inicia_si_la_validacion_falla(self):
         with patch("main.load_dotenv"), patch("main.validarDotEnv", side_effect=ValueError("API_URL")), \
-            patch("main.Orquestador") as orquestador:
-            with self.assertRaisesRegex(ValueError, "API_URL"):
-                main()
+            patch("main.Orquestador") as orquestador, patch("main.Debug.info") as registrar_error:
+            resultado = main()
+        self.assertEqual(resultado, 1)
         orquestador.assert_not_called()
+        registrar_error.assert_called_once()
+        self.assertIn("API_URL", registrar_error.call_args.args[1])
 
 
 if __name__ == "__main__":
