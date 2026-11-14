@@ -9,7 +9,7 @@ class MockHorarioClinico(IHorarioClinico):
         self.__datos_de_prueba: list[SesionClinica] = [
             SesionClinica(
                 horaInicio=hoy + timedelta(seconds=10,),
-                horaTermino=hoy + timedelta(seconds=35),
+                horaTermino=hoy + timedelta(hours=1),
                 nBox=1,
                 supervisorEmail="supervisor1@clinica.cl"
             ),

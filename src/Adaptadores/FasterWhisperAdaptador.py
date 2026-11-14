@@ -389,7 +389,7 @@ class FasterWhisperAdaptador(ITranscriptorAudio):
                 return None
 
     def __resolverDispositivo(self) -> str:
-        return self.__dispositivo or "auto"
+        return self.__dispositivo or "cpu"
 
     def __registrar(self, descripcion: str, nivel: NivelError):
         info = SystemInfo(descripcion, nivel, datetime.now())
