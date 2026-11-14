@@ -19,13 +19,20 @@ from Dominio.Filtros.ConexionStreaming import (
     crearMediaMTXStreaming,
 )
 from Dominio.Filtros.filtro import Filtro
+from src.entidades.OpcionesMediaMTX import OpcionesMediaMTX
 
 
-def crear_filtro(obs=None, streaming=None, bitacora=None):
+def crear_filtro(obs=None, streaming=None, bitacora=None, opciones=None, stop_event=None):
     return ConexionStreaming(
         obs=obs if obs is not None else MagicMock(),
         streaming=streaming if streaming is not None else MagicMock(),
         registroBitacora=bitacora,
+        opcionesMediaMTX=opciones or OpcionesMediaMTX(
+            delayInicialReconexion=0,
+            jitter=0,
+            maxIntentos=1,
+        ),
+        stop_event=stop_event,
     )
 
 
@@ -69,7 +76,6 @@ class ConexionStreamingProcessTest(unittest.TestCase):
     def test_conecta_con_el_box_indicado(self):
         obs, streaming = MagicMock(), MagicMock()
         transporte = object()
-        obs.iniciar.return_value = True
         streaming.conectar.return_value = transporte
         filtro = crear_filtro(obs=obs, streaming=streaming)
 
@@ -107,6 +113,40 @@ class ConexionStreamingProcessTest(unittest.TestCase):
         streaming.conectar.side_effect = RuntimeError("MediaMTX caido")
         self.assertIsNone(filtro.process(1))
         self.assertIsNone(filtro.data)
+
+    def test_reintenta_hasta_recibir_senal(self):
+        streaming = MagicMock()
+        transporte = object()
+        streaming.conectar.side_effect = [None, transporte]
+        opciones = OpcionesMediaMTX(
+            delayInicialReconexion=0,
+            jitter=0,
+            maxIntentos=2,
+        )
+        filtro = crear_filtro(streaming=streaming, opciones=opciones)
+
+        resultado = filtro.process(1)
+
+        self.assertIs(resultado, transporte)
+        self.assertEqual(streaming.conectar.call_count, 2)
+
+    def test_interrumpe_reintentos_al_recibir_stop_event(self):
+        streaming = MagicMock()
+        streaming.conectar.return_value = None
+        stop_event = MagicMock()
+        stop_event.is_set.return_value = False
+        stop_event.wait.side_effect = [False, True]
+        opciones = OpcionesMediaMTX(delayInicialReconexion=0, jitter=0)
+        filtro = crear_filtro(
+            streaming=streaming,
+            opciones=opciones,
+            stop_event=stop_event,
+        )
+
+        self.assertIsNone(filtro.process(1))
+
+        streaming.conectar.assert_called_once_with(1)
+        self.assertEqual(stop_event.wait.call_count, 2)
 
     def test_inicia_obs_del_box_indicado_y_conecta_mediamtx(self):
         # SCRUM-572: process inicia la transmision del OBS del box antes de

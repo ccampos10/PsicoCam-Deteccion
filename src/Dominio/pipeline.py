@@ -13,7 +13,7 @@ from src.Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from src.Dominio.Filtros.PrepararAudio import PrepararAudio
 from src.Dominio.Filtros.TranscribirAudio import TranscribirAudio
 from src.Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
-from src.Dominio.Filtros.contextoLlama import ContextoLlama
+from src.Dominio.Filtros.contextoLlama import ContextoLlama, ErrorContextoLlama
 from src.Dominio.Filtros.clasificacion import Clasificacion
 from src.Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 from src.Dominio.Filtros.combinacion import Combinacion
@@ -71,10 +71,18 @@ class Pipeline:
         # self.grabar = GrabadorAudio("captura_prepararAudio.wav", minimo_segundos=60) # SOLO PARA PRUEBAS
 
         if self.__fuente is None:
-            transmision = ConexionStreaming(registroBitacora=self.__bitacora) # cargar este como el ultimo filtro, para que no se descarten tramas
+            transmision = ConexionStreaming(
+                registroBitacora=self.__bitacora,
+                stop_event=self.__stop_event,
+            ) # cargar este como el ultimo filtro, para que no se descarten tramas
             res = transmision.process(self.__nBox)
             if not res:
-                self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("No se pudo iniciar la transmision", NivelError.GRAVE, datetime.now()))
+                if not self.__continuar():
+                    return
+                try:
+                    self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("No se pudo iniciar la transmision", NivelError.GRAVE, datetime.now()))
+                except Exception as e:
+                    Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
                 Debug.info(f"Pipeline-{self.__nBox}", "No se pudo iniciar la transmision", Debug.error())
                 return
             Debug.info(f"Pipeline-{self.__nBox}", "Transmision iniciada")
@@ -91,7 +99,10 @@ class Pipeline:
                 transmision.process(self.__nBox)
                 audio.process(transmision.data)
                 if audio.data is None:
-                    self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("Ocurrio un error al intentar obtener el audio", NivelError.GRAVE, datetime.now()))
+                    try:
+                        self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("Ocurrio un error al intentar obtener el audio", NivelError.GRAVE, datetime.now()))
+                    except Exception as e:
+                        Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
                     Debug.info(f"Pipeline-{self.__nBox}", "Ocurrio un error al intentar obtener el audio", Debug.error())
                     break
 
@@ -99,7 +110,10 @@ class Pipeline:
                 descartes_n = transmision.data.metricas().get("descartadas", 0)
                 if descartes_n > descartes:
                     segundos = round((descartes_n - descartes) * 0.1, 1)
-                    self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo(f"Se descartaron {segundos} segundos de audio aproximadamente", NivelError.ADVERTENCIA, datetime.now()))
+                    try:
+                        self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo(f"Se descartaron {segundos} segundos de audio aproximadamente", NivelError.ADVERTENCIA, datetime.now()))
+                    except Exception as e:
+                        Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
                     Debug.info(f"Pipeline-{self.__nBox}", f"Se descartaron {segundos} segundos de audio", Debug.warning())
                     descartes = descartes_n
 
@@ -132,8 +146,18 @@ class Pipeline:
             fragmento = ""
             dic = []
             for s in transcripcion.data:
-                dic.append({"Paciente": s.texto})
-                fragmento = f"{fragmento} {s.texto}"
+                texto = s.texto
+                if not isinstance(texto, str) or not texto.strip():
+                    continue
+                dic.append({"Paciente": texto})
+                fragmento = f"{fragmento} {texto}"
+            if not dic:
+                Debug.info(
+                    f"Pipeline-{self.__nBox}",
+                    "Whisper solo produjo texto vacio; se continua con la siguiente ventana.",
+                    Debug.warning(),
+                )
+                continue
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
             # Obtener parametros acusticos
@@ -145,7 +169,31 @@ class Pipeline:
 
             # Obtener el contexto de la conversacion
             testLLM = os.getenv("MODELOLLM_TEST", "false").lower() == "true"
-            modeloLLM.process(dic, test=testLLM, sinDiarizacion=True)
+            try:
+                modeloLLM.process(dic, test=testLLM, sinDiarizacion=True)
+            except ErrorContextoLlama as error:
+                Debug.info(
+                    f"Pipeline-{self.__nBox}",
+                    f"No se pudo analizar el contexto con Ollama: {error}",
+                    Debug.error(),
+                )
+                try:
+                    self.__bitacora.registrar(
+                        usuario=f"Box-{self.__nBox}",
+                        error=SystemInfo(
+                            f"No se pudo analizar el contexto con Ollama: {error}",
+                            NivelError.GRAVE,
+                            datetime.now(),
+                        ),
+                    )
+                except Exception as bitacora_error:
+                    Debug.info(
+                        f"Pipeline-{self.__nBox}",
+                        f"No se pudo registrar en bitacora: {str(bitacora_error)}",
+                        Debug.warning(),
+                    )
+                self.__observar("ContextoLlama", None)
+                continue
             self.__observar("ContextoLlama", modeloLLM.data)
             Debug.info(f"Pipeline-{self.__nBox}", modeloLLM.data)
 
@@ -169,7 +217,10 @@ class Pipeline:
                 except Exception as e:
                     Debug.info(f"Pipeline-{self.__nBox}", str(e), Debug.error())
                     error = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(error)
+                    try:
+                        self.__bitacora.registrar(error)
+                    except Exception as bitacora_error:
+                        Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     return
 
                 filtroNotificacion.process(modeloClasificacion.data)

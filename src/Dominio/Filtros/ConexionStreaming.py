@@ -60,10 +60,14 @@ class ConexionStreaming(Filtro):
                  configuracionesMediaMTX: dict = None,
                  opcionesMediaMTX=None,
                  registroBitacora=None,
-                 creadorStreaming=None):
+                 creadorStreaming=None,
+                 stop_event=None):
         # Solo se crea lo faltante: evita construir adaptadores desechables.
         if obs is None:
             obs = crearObsStreaming(registroBitacora)
+        if opcionesMediaMTX is None:
+            from src.Dominio.configuracionMediaMTX import cargarOpcionesMediaMTX
+            opcionesMediaMTX = cargarOpcionesMediaMTX()
         if streaming is None:
             streaming = crearMediaMTXStreaming(configuracionesMediaMTX,
                                                opcionesMediaMTX,
@@ -71,7 +75,9 @@ class ConexionStreaming(Filtro):
                                                creador=creadorStreaming)
         self.__obs = obs
         self.__streaming = streaming
+        self.__opcionesMediaMTX = opcionesMediaMTX
         self.__bitacora = registroBitacora
+        self.__stop_event = stop_event
         self.__ultimoErrorObs = None
         self.__nBox = None
         self._data = None
@@ -101,6 +107,15 @@ class ConexionStreaming(Filtro):
     def data(self, valor):
         self._data = valor
 
+    def __continuar(self):
+        return self.__stop_event is None or not self.__stop_event.is_set()
+
+    def __esperar(self, segundos: float):
+        if self.__stop_event is None:
+            time.sleep(segundos)
+            return True
+        return not self.__stop_event.wait(segundos)
+
     def process(self, data):
         """Conecta el box indicado y guarda la referencia activa en ``data``.
 
@@ -112,27 +127,36 @@ class ConexionStreaming(Filtro):
         """
         nBox = data  # alias: la interfaz lo llama ``data``, el dominio ``nBox``.
         self.__nBox = nBox
+        self._data = None
+        if not self.__continuar():
+            return None
         # SCRUM-572: iniciar la transmision en el OBS del box correspondiente.
         # La logica de la notificacion y manejo de errores la maneja el adaptador OBS y el pipeline
         
         self.__obs.iniciar(nBox)
-        time.sleep(3)
-        # SCRUM-570: conexion en tiempo real via MediaMTX.
-        try:
-            conexion = self.__streaming.conectar(nBox)
-        except Exception:
-            Debug.info("Filtro-Streaming", "Ocurrio un error con MediaMTX", Debug.error())
-            conexion = None
-        if conexion is None:
-            # SCRUM-599: no dejar referencia obsoleta ante un fallo.
-            self._data = None
+        if not self.__esperar(3.0):
             return None
-        # SCRUM-599: guardar la referencia de la conexion activa en data.
-        # Se guarda el objeto vivo (con su generador .tramas()), sin
-        # copiarlo, cerrarlo ni fragmentarlo: la conexion permanece abierta
-        # como fuente de lectura constante en memoria para ObtenerAudio.
-        self._data = conexion
-        return self._data
+        espera = self.__opcionesMediaMTX.delayInicialReconexion
+        intentos = 0
+        while self.__continuar():
+            try:
+                conexion = self.__streaming.conectar(nBox)
+            except Exception:
+                Debug.info("Filtro-Streaming", "Ocurrio un error con MediaMTX", Debug.error())
+                conexion = None
+            if conexion is not None:
+                self._data = conexion
+                return self._data
+
+            intentos += 1
+            max_intentos = self.__opcionesMediaMTX.maxIntentos
+            if max_intentos and intentos >= max_intentos:
+                break
+            if not self.__esperar(espera):
+                break
+            espera = self.__opcionesMediaMTX.siguienteEspera(espera)
+
+        return None
 
 # Guardar trama de audio
 # import wave
