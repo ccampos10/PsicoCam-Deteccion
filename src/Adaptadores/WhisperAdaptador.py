@@ -335,17 +335,41 @@ class WhisperAdaptador(ITranscriptorAudio):
                 import torch
                 import whisper
 
-                # Habilitar aceleracion TF32 y cuDNN benchmark en GPUs NVIDIA Ampere (ej. RTX 3050)
                 if dispositivo == "cuda":
-                    torch.backends.cuda.matmul.allow_tf32 = True
-                    torch.backends.cudnn.allow_tf32 = True
-                    torch.backends.cudnn.benchmark = True
+                    try:
+                        # Habilitar aceleracion TF32 y cuDNN benchmark en GPUs NVIDIA Ampere.
+                        torch.backends.cuda.matmul.allow_tf32 = True
+                        torch.backends.cudnn.allow_tf32 = True
+                        torch.backends.cudnn.benchmark = True
+                        self.__modelo = whisper.load_model(
+                            self.__nombreModelo,
+                            device=dispositivo,
+                            download_root=self.__rutaDescarga,
+                        )
+                    except Exception as error_cuda:
+                        self.__registrar(
+                            f"No se pudo cargar Whisper en CUDA: {error_cuda}. "
+                            "Se reintentara en CPU.",
+                            NivelError.ADVERTENCIA,
+                        )
+                        dispositivo = "cpu"
+                        self.__dispositivo = dispositivo
+                        self.__usarFp16 = False
+                        claveCache = (self.__nombreModelo, dispositivo, self.__rutaDescarga)
+                        self.__modelo = self.__modelosCache.get(claveCache)
+                        if self.__modelo is None:
+                            self.__modelo = whisper.load_model(
+                                self.__nombreModelo,
+                                device=dispositivo,
+                                download_root=self.__rutaDescarga,
+                            )
+                else:
+                    self.__modelo = whisper.load_model(
+                        self.__nombreModelo,
+                        device=dispositivo,
+                        download_root=self.__rutaDescarga,
+                    )
 
-                self.__modelo = whisper.load_model(
-                    self.__nombreModelo,
-                    device=dispositivo,
-                    download_root=self.__rutaDescarga,
-                )
                 self.__modelosCache[claveCache] = self.__modelo
                 self.__registrar(
                     f"Modelo Whisper '{self.__nombreModelo}' cargado en '{dispositivo}' "

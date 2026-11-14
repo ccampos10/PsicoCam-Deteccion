@@ -363,12 +363,38 @@ class FasterWhisperAdaptador(ITranscriptorAudio):
             try:
                 from faster_whisper import WhisperModel
 
-                self.__modelo = WhisperModel(
-                    self.__nombreModelo,
-                    device=dispositivo,
-                    compute_type=precision,
-                    download_root=self.__rutaDescarga,
-                )
+                try:
+                    self.__modelo = WhisperModel(
+                        self.__nombreModelo,
+                        device=dispositivo,
+                        compute_type=precision,
+                        download_root=self.__rutaDescarga,
+                    )
+                except Exception as error_cuda:
+                    if dispositivo != "cuda":
+                        raise
+                    self.__registrar(
+                        f"No se pudo cargar Faster Whisper en CUDA: {error_cuda}. "
+                        "Se reintentara en CPU.",
+                        NivelError.ADVERTENCIA,
+                    )
+                    dispositivo = "cpu"
+                    precision = "int8"
+                    self.__dispositivo = dispositivo
+                    claveCache = (
+                        self.__nombreModelo,
+                        dispositivo,
+                        precision,
+                        self.__rutaDescarga,
+                    )
+                    self.__modelo = self.__modelosCache.get(claveCache)
+                    if self.__modelo is None:
+                        self.__modelo = WhisperModel(
+                            self.__nombreModelo,
+                            device=dispositivo,
+                            compute_type=precision,
+                            download_root=self.__rutaDescarga,
+                        )
 
                 self.__modelosCache[claveCache] = self.__modelo
 

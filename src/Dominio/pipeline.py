@@ -13,7 +13,7 @@ from src.Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from src.Dominio.Filtros.PrepararAudio import PrepararAudio
 from src.Dominio.Filtros.TranscribirAudio import TranscribirAudio
 from src.Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
-from src.Dominio.Filtros.contextoLlama import ContextoLlama
+from src.Dominio.Filtros.contextoLlama import ContextoLlama, ErrorContextoLlama
 from src.Dominio.Filtros.clasificacion import Clasificacion
 from src.Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 from src.Dominio.Filtros.combinacion import Combinacion
@@ -71,9 +71,14 @@ class Pipeline:
         # self.grabar = GrabadorAudio("captura_prepararAudio.wav", minimo_segundos=60) # SOLO PARA PRUEBAS
 
         if self.__fuente is None:
-            transmision = ConexionStreaming(registroBitacora=self.__bitacora) # cargar este como el ultimo filtro, para que no se descarten tramas
+            transmision = ConexionStreaming(
+                registroBitacora=self.__bitacora,
+                stop_event=self.__stop_event,
+            ) # cargar este como el ultimo filtro, para que no se descarten tramas
             res = transmision.process(self.__nBox)
             if not res:
+                if not self.__continuar():
+                    return
                 try:
                     self.__bitacora.registrar(usuario=f"Box-{self.__nBox}", error=SystemInfo("No se pudo iniciar la transmision", NivelError.GRAVE, datetime.now()))
                 except Exception as e:
@@ -154,7 +159,31 @@ class Pipeline:
 
             # Obtener el contexto de la conversacion
             testLLM = os.getenv("MODELOLLM_TEST", "false").lower() == "true"
-            modeloLLM.process(dic, test=testLLM, sinDiarizacion=True)
+            try:
+                modeloLLM.process(dic, test=testLLM, sinDiarizacion=True)
+            except ErrorContextoLlama as error:
+                Debug.info(
+                    f"Pipeline-{self.__nBox}",
+                    f"No se pudo analizar el contexto con Ollama: {error}",
+                    Debug.error(),
+                )
+                try:
+                    self.__bitacora.registrar(
+                        usuario=f"Box-{self.__nBox}",
+                        error=SystemInfo(
+                            f"No se pudo analizar el contexto con Ollama: {error}",
+                            NivelError.GRAVE,
+                            datetime.now(),
+                        ),
+                    )
+                except Exception as bitacora_error:
+                    Debug.info(
+                        f"Pipeline-{self.__nBox}",
+                        f"No se pudo registrar en bitacora: {str(bitacora_error)}",
+                        Debug.warning(),
+                    )
+                self.__observar("ContextoLlama", None)
+                continue
             self.__observar("ContextoLlama", modeloLLM.data)
             Debug.info(f"Pipeline-{self.__nBox}", modeloLLM.data)
 
