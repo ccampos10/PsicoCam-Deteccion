@@ -51,9 +51,35 @@ class ObsAdaptador(IStreaming):
         if not cliente:
             return False
         try:
+            if cliente.get_stream_status().output_active:
+                Debug.info("Obs", f"El Box {nBox} ya está transmitiendo")
+                return True
+        except Exception as error:
+            self.__registrarError(
+                f"No se pudo consultar el estado de transmisión del Box {nBox}: {error}",
+                NivelError.GRAVE,
+            )
+            return False
+
+        try:
             cliente.start_stream()
             return True
         except Exception as error:
+            try:
+                if cliente.get_stream_status().output_active:
+                    Debug.info(
+                        "Obs",
+                        f"El Box {nBox} quedó transmitiendo después de solicitar el inicio",
+                        Debug.warning(),
+                    )
+                    return True
+            except Exception as error_estado:
+                self.__registrarError(
+                    f"No se pudo iniciar la transmisión del Box {nBox}: {error}; "
+                    f"tampoco se pudo verificar su estado: {error_estado}",
+                    NivelError.GRAVE,
+                )
+                return False
             self.__registrarError(f"No se pudo iniciar la transmisión del Box {nBox}: {error}", NivelError.GRAVE)
             return False
 
