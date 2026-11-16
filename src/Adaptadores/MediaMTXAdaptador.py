@@ -1,4 +1,3 @@
-import random
 import socket
 import threading
 from datetime import datetime
@@ -207,7 +206,7 @@ class MediaMTXAdaptador(IStreaming):
                     break
                 if not self.__esperar(senal, espera):
                     break
-                espera = self.__siguienteEspera(espera)
+                espera = self.__opciones.siguienteEspera(espera)
                 continue
 
             if estado.caidas > 0:
@@ -253,7 +252,7 @@ class MediaMTXAdaptador(IStreaming):
                                  NivelError.ADVERTENCIA)
             if not self.__esperar(senal, espera):
                 break
-            espera = self.__siguienteEspera(espera)
+            espera = self.__opciones.siguienteEspera(espera)
 
         estado.marcar(EstadoConexion.DETENIDO, "suscripcion finalizada")
 
@@ -363,14 +362,6 @@ class MediaMTXAdaptador(IStreaming):
         if segundos <= 0:
             return not senal.is_set()
         return not senal.wait(segundos)
-
-    def __siguienteEspera(self, espera: float) -> float:
-        siguiente = min(self.__opciones.delayMaximoReconexion,
-                        max(espera, 0.1) * self.__opciones.factorReconexion)
-        if self.__opciones.jitter > 0:
-            siguiente += random.uniform(-self.__opciones.jitter,
-                                        self.__opciones.jitter) * siguiente
-        return max(0.0, siguiente)
 
     def __registrar(self, descripcion: str, nivel: NivelError):
         info = SystemInfo(descripcion, nivel, datetime.now())

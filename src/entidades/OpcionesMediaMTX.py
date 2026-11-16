@@ -1,3 +1,6 @@
+import random
+
+
 class OpcionesMediaMTX:
     """Ajustes de la recepcion de audio de MediaMTX y de la reconexion automatica.
 
@@ -99,6 +102,15 @@ class OpcionesMediaMTX:
     def maxIntentos(self) -> int:
         """0 significa reintento indefinido (recomendado para operacion continua)."""
         return self.__maxIntentos
+
+    def siguienteEspera(self, espera: float) -> float:
+        siguiente = min(
+            self.__delayMaximoReconexion,
+            max(espera, 0.1) * self.__factorReconexion,
+        )
+        if self.__jitter > 0:
+            siguiente += random.uniform(-self.__jitter, self.__jitter) * siguiente
+        return max(0.0, siguiente)
 
     @property
     def intentosAntesDeAlternativa(self) -> int:

@@ -2,7 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 from datetime import datetime, timedelta
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
 
 RAIZ_PROYECTO = Path(__file__).resolve().parents[1]
 RUTA_SRC = RAIZ_PROYECTO / "src"
@@ -88,6 +88,39 @@ class TestOrquestadorProcesos(unittest.TestCase):
         self.orquestador.parar()
         self.gestor.detener_todos.assert_called_once()
         self.mediamtx.detener.assert_called_once()
+
+    def test_reinicia_box_caido_despues_del_backoff(self):
+        ahora = datetime.now()
+        sesion = SesionClinica(
+            ahora,
+            ahora + timedelta(hours=1),
+            1,
+            "uno@correo.cl",
+        )
+        self.orquestador._Orquestador__sesiones_activas.append(sesion)
+        self.orquestador._Orquestador__estadoReinicio[1] = {
+            "fallos": 0,
+            "iniciadoEn": 9.0,
+            "proximoReinicio": None,
+        }
+        self.gestor.listar_streamings.return_value = {}
+
+        with patch("src.Dominio.orquestador.time.monotonic", return_value=10.0):
+            self.orquestador._Orquestador__supervisarProcesos()
+        self.gestor.iniciar_proceso.assert_not_called()
+
+        with patch("src.Dominio.orquestador.time.monotonic", return_value=10.9):
+            self.orquestador._Orquestador__supervisarProcesos()
+        self.gestor.iniciar_proceso.assert_not_called()
+
+        with patch("src.Dominio.orquestador.time.monotonic", return_value=11.0):
+            self.orquestador._Orquestador__supervisarProcesos()
+
+        self.gestor.iniciar_proceso.assert_called_once_with(1, "uno@correo.cl")
+        self.assertEqual(
+            self.orquestador._Orquestador__estadoReinicio[1]["iniciadoEn"],
+            11.0,
+        )
 
 
 if __name__ == "__main__":

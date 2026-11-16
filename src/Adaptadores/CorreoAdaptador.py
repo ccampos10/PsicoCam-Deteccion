@@ -97,6 +97,9 @@ class CorreoAdaptador(INotificacion):
     def __registrarError(self, descripcion: str, nivel: NivelError):
         error = SystemInfo(descripcion, nivel, datetime.now())
         if self.__registroBitacora:
-            self.__registroBitacora.registrar(error)
+            try:
+                self.__registroBitacora.registrar(error)
+            except Exception as e:
+                print(f"[BITACORA-ERROR] {descripcion}; Error al registrar: {str(e)}")
         else:
             print(f"[BITACORA-PENDIENTE] {error.toJSON}")

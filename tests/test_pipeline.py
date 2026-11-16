@@ -1,24 +1,33 @@
+import multiprocessing as mp
 from dotenv import load_dotenv
 from src.Dominio.pipeline import Pipeline
 from src.Dominio.startMediaMTX import MediaMTX
-import atexit
-
-mediamtx = None
-pl = None
-
-def det():
-    print("Det ejecutado")
-    mediamtx.detener()
-    pl.stop()
 
 def main():
-    global mediamtx, pl
     load_dotenv()
-    atexit.register(det)
     mediamtx = MediaMTX()
-    pl = Pipeline(1, "ccampos.pisis10@gmail.com", None)
+    detener = mp.Event()
+    proceso = mp.Process(
+        target=Pipeline.init,
+        args=(1, "ccampos.pisis10@gmail.com", detener),
+        name="BOX-1",
+    )
     mediamtx.iniciarMediaMTX()
-    pl.start()
+    try:
+        proceso.start()
+        proceso.join()
+    except KeyboardInterrupt:
+        print("Deteniendo el proceso del BOX-1...")
+    finally:
+        if proceso.is_alive():
+            detener.set()
+            proceso.join(timeout=6)
+        if proceso.is_alive():
+            proceso.terminate()
+            proceso.join(timeout=2)
+        mediamtx.detener()
+
+    return 1 if proceso.exitcode is None else proceso.exitcode
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

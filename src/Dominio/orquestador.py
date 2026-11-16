@@ -12,6 +12,11 @@ from src.Dominio.startMediaMTX import MediaMTX
 
 
 class Orquestador:
+    INTERVALO_SUPERVISION_PROCESOS = 1.0
+    INTERVALO_REINICIO_INICIAL = 1.0
+    INTERVALO_REINICIO_MAXIMO = 30.0
+    TIEMPO_ESTABLE_PARA_REINICIAR_CONTADOR = 60.0
+
     def __init__(
         self,
         boxs_controlados: list,
@@ -27,18 +32,22 @@ class Orquestador:
         self.__cola_programada: list[tuple[datetime, list[SesionClinica]]] = []
         self.__sesiones_activas: list[SesionClinica] = []
         self.__sesiones_evaluadas: set[tuple] = set()
+        self.__estadoReinicio: dict[int, dict] = {}
 
         self.__bitacora = bitacora if bitacora is not None else BitacoraAPI()
-        self.__adaptador_clinico = adaptador_clinico or ScrapingSMILE()
+        self.__adaptador_clinico = adaptador_clinico or MockHorarioClinico()
         self.__adaptador_operativo = adaptador_operativo if adaptador_operativo is not None else HorarioOpAPI()
         self.__gestorProcesos = gestor_procesos or GestorProcesos(registroBitacora=self.__bitacora)
         self.__mediamtx = mediamtx or MediaMTX()
         try:
             self.__mediamtx.iniciarMediaMTX()
         except Exception as e:
-            self.__bitacora.registrar(e)
+            try:
+                self.__bitacora.registrar(e)
+            except Exception as bitacora_error:
+                Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
             Debug.info("Orquestador", getattr(e, "descripcion", str(e)), Debug.error())
-            exit()
+            raise
 
     @staticmethod
     def __clave_sesion(sesion: SesionClinica) -> tuple:
@@ -54,6 +63,12 @@ class Orquestador:
         Debug.info("Orquestador", f"Iniciando proceso para el BOX {nBox}")
         try:
             self.__gestorProcesos.iniciar_proceso(nBox, supervisor)
+            estado = self.__estadoReinicio.setdefault(
+                nBox,
+                {"fallos": 0, "iniciadoEn": None, "proximoReinicio": None},
+            )
+            estado["iniciadoEn"] = time.monotonic()
+            estado["proximoReinicio"] = None
             return True
         except Exception:
             return False
@@ -61,6 +76,89 @@ class Orquestador:
     def detenerProceso(self, nBox: int):
         Debug.info("Orquestador", f"Deteniendo proceso para el BOX {nBox}")
         self.__gestorProcesos.detener_proceso(nBox)
+        self.__estadoReinicio.pop(nBox, None)
+
+    @classmethod
+    def __esperaReinicio(cls, fallos: int) -> float:
+        potencia = min(max(fallos - 1, 0), 5)
+        return min(cls.INTERVALO_REINICIO_MAXIMO, cls.INTERVALO_REINICIO_INICIAL * (2 ** potencia))
+
+    def __registrarProcesoCaido(self, nBox: int, espera: float):
+        descripcion = (
+            f"El proceso del BOX-{nBox} finalizo inesperadamente; "
+            f"se intentara reiniciar en {espera:.0f} segundo(s)."
+        )
+        try:
+            self.__bitacora.registrar(
+                SystemInfo(descripcion, NivelError.ADVERTENCIA, datetime.now())
+            )
+        except Exception as error:
+            Debug.info(
+                "Orquestador",
+                f"No se pudo registrar en bitacora: {str(error)}",
+                Debug.warning(),
+            )
+        Debug.info("Orquestador", descripcion, Debug.warning())
+
+    def __supervisarProcesos(self):
+        if not self.__sesiones_activas:
+            return
+
+        try:
+            procesos_activos = self.__gestorProcesos.listar_streamings()
+        except Exception as error:
+            Debug.info(
+                "Orquestador",
+                f"No se pudo consultar el estado de los procesos: {str(error)}",
+                Debug.error(),
+            )
+            return
+
+        ahora = time.monotonic()
+        for sesion in self.__sesiones_activas:
+            nBox = sesion.nBox
+            proceso = procesos_activos.get(nBox)
+            estado = self.__estadoReinicio.get(nBox)
+            if proceso is not None and proceso.get("activo", False):
+                if (
+                    estado is not None
+                    and estado["fallos"] > 0
+                    and estado["iniciadoEn"] is not None
+                    and ahora - estado["iniciadoEn"] >= self.TIEMPO_ESTABLE_PARA_REINICIAR_CONTADOR
+                ):
+                    estado["fallos"] = 0
+                continue
+
+            if estado is None:
+                estado = {
+                    "fallos": 1,
+                    "iniciadoEn": None,
+                    "proximoReinicio": ahora + self.__esperaReinicio(1),
+                }
+                self.__estadoReinicio[nBox] = estado
+                self.__registrarProcesoCaido(nBox, self.__esperaReinicio(1))
+                continue
+
+            if estado["iniciadoEn"] is not None:
+                estado["iniciadoEn"] = None
+                estado["fallos"] += 1
+                espera = self.__esperaReinicio(estado["fallos"])
+                estado["proximoReinicio"] = ahora + espera
+                self.__registrarProcesoCaido(nBox, espera)
+                continue
+
+            if ahora < estado["proximoReinicio"]:
+                continue
+
+            if not self.iniciarProceso(nBox, sesion.supervisorEmail):
+                estado["fallos"] += 1
+                espera = self.__esperaReinicio(estado["fallos"])
+                estado["proximoReinicio"] = ahora + espera
+                Debug.info(
+                    "Orquestador",
+                    f"No se pudo reiniciar el BOX-{nBox}; nuevo intento en {espera:.0f} segundo(s).",
+                    Debug.error(),
+                )
 
     def __configurar_horario_operacion(self):
         try:
@@ -69,10 +167,27 @@ class Orquestador:
             Debug.info("Orquestador", f"Operaciones definidas desde {inicio} hasta {fin}")
         except Exception as e:
             ahora = datetime.now()
-            msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
-            self.__bitacora.registrar(msg)
-            Debug.info("Orquestador", str(e), Debug.error())
-            Debug.info("Orquestador", "Configurando el horario de operacion en 9:00 a 22:00", Debug.warning())
+            estado_http = getattr(getattr(e, "response", None), "status_code", None)
+            if estado_http == 401:
+                Debug.info(
+                    "Orquestador",
+                    "La API rechazo las credenciales (HTTP 401); se omite la bitacora remota.",
+                    Debug.error(),
+                    onlyOnVerbose=False,
+                )
+            else:
+                msg = SystemInfo(str(e), NivelError.GRAVE, ahora)
+                try:
+                    self.__bitacora.registrar(msg)
+                except Exception as bitacora_error:
+                    Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
+                Debug.info("Orquestador", str(e), Debug.error())
+            Debug.info(
+                "Orquestador",
+                "Configurando el horario de operacion en 9:00 a 22:00",
+                Debug.warning(),
+                onlyOnVerbose=False,
+            )
             inicio = ahora.replace(hour=9, minute=0, second=0, microsecond=0)
             fin = ahora.replace(hour=22, minute=0, second=0, microsecond=0)
 
@@ -125,6 +240,7 @@ class Orquestador:
         Debug.info("Orquestador", "Encendiendo todos los boxes...", Debug.warning())
         Debug.info("Orquestador", "Hay que modificar la logica de encender todos los boxes. Recordatorio!!!", Debug.error())
         self.__gestorProcesos.detener_todos()
+        self.__estadoReinicio.clear()
         self.__sesiones_activas.clear()
 
         ahora = datetime.now()
@@ -137,6 +253,7 @@ class Orquestador:
 
     def parar(self):
         self.__gestorProcesos.detener_todos()
+        self.__estadoReinicio.clear()
         self.__mediamtx.detener()
 
     def ejecutar(self):
@@ -153,7 +270,10 @@ class Orquestador:
             self.__actualizar_programacion()
         except Exception as e:
             msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-            self.__bitacora.registrar(msg)
+            try:
+                self.__bitacora.registrar(msg)
+            except Exception as bitacora_error:
+                Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
             self.__encender_todos_los_boxes()
 
         while True:
@@ -170,6 +290,7 @@ class Orquestador:
             if ahora >= self.__fin_operaciones:
                 Debug.info("Orquestador", "Fin de operaciones. Deteniendo procesos activos...")
                 self.__gestorProcesos.detener_todos()
+                self.__estadoReinicio.clear()
                 self.__sesiones_activas.clear()
                 self.__cola_programada.clear()
                 self.__sesiones_evaluadas.clear()
@@ -185,7 +306,10 @@ class Orquestador:
                     self.__actualizar_programacion()
                 except Exception as e:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
+                    try:
+                        self.__bitacora.registrar(msg)
+                    except Exception as bitacora_error:
+                        Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     self.__encender_todos_los_boxes()
                 continue
 
@@ -194,6 +318,8 @@ class Orquestador:
                 if ahora >= sesion.horaTermino:
                     self.detenerProceso(sesion.nBox)
                     self.__sesiones_activas.remove(sesion)
+
+            self.__supervisarProcesos()
 
             # Iniciar sesiones cuya hora programada ya llegó (o sesiones en curso detectadas)
             if self.__cola_programada and (self.__cola_programada[0][0] - datetime.now()).total_seconds() <= 0:
@@ -210,7 +336,10 @@ class Orquestador:
                     ]
                 except Exception as e:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
+                    try:
+                        self.__bitacora.registrar(msg)
+                    except Exception as bitacora_error:
+                        Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     self.__encender_todos_los_boxes()
                     continue
 
@@ -238,7 +367,10 @@ class Orquestador:
                     self.__actualizar_programacion()
                 except Exception as e:
                     msg = SystemInfo(str(e), NivelError.GRAVE, datetime.now())
-                    self.__bitacora.registrar(msg)
+                    try:
+                        self.__bitacora.registrar(msg)
+                    except Exception as bitacora_error:
+                        Debug.info("Orquestador", f"No se pudo registrar en bitacora: {str(bitacora_error)}", Debug.warning())
                     self.__encender_todos_los_boxes()
 
                 continue
@@ -257,7 +389,16 @@ class Orquestador:
                 proximo_termino = min(s.horaTermino for s in self.__sesiones_activas)
                 tiempo_para_termino = max(0.0, (proximo_termino - ahora).total_seconds())
 
-            tiempo_restante = min(tiempo_para_inicio, tiempo_para_termino)
+            tiempo_para_supervision = (
+                self.INTERVALO_SUPERVISION_PROCESOS
+                if self.__sesiones_activas
+                else float("inf")
+            )
+            tiempo_restante = min(
+                tiempo_para_inicio,
+                tiempo_para_termino,
+                tiempo_para_supervision,
+            )
 
             # no quedan sesiones programadas ni activas en el día
             if tiempo_restante == float("inf"):
