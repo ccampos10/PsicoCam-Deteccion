@@ -1,4 +1,4 @@
-"""SCRUM-407: extrae indicadores del texto sincronizado con Llama 3.1 local.
+"""Extrae indicadores del texto sincronizado con Llama 3.1 local.
 
 Entrada: lista de diccionarios {hablante: frase}, como Sincronizacion.data.
 Salida: dict de booleanos, disponible en data y serializable con json.dumps.
@@ -15,8 +15,7 @@ from urllib.request import Request, urlopen
 from .filtro import Filtro
 
 
-# Convención de esta integración, definida por el equipo. Los identificadores de
-# diarización no identifican roles por sí solos; roles permite cambiar el mapa.
+# Mapa compatible con transcripciones antiguas que incluyen hablantes.
 ROLES_POR_ETIQUETA = {
     "Persona1": "supervisor", "Persona 1": "supervisor",
     "Persona2": "paciente", "Persona 2": "paciente",
@@ -88,8 +87,7 @@ Todos los campos deben ser booleanos JSON (true/false), sin comentarios, texto,
 explicaciones, nombres de personas, citas ni campos adicionales.
 """
 
-# SCRUM-790: fallback cuando la diarizacion no esta disponible. Se agrega al
-# prompt para que el propio modelo atribuya cada frase segun el contexto.
+# Contexto adicional para transcripciones sin hablantes identificados.
 PROMPT_SIN_DIARIZACION = """La transcripción llega sin etiquetas de hablante: en la sesión
 hablan dos personas, el profesional (Psicólogo) y el Paciente. Antes de evaluar
 los indicadores, atribuye cada frase a su hablante usando el contexto de la

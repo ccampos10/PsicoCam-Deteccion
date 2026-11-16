@@ -258,25 +258,25 @@ class PrepararAudio(Filtro):
             if esSecuenciaFinita and tramasConVoz == 0 and duracionAcumulada >= self.__duracionVentana:
                 break
 
-            # Caso A: Nadie esta hablando (solo silencio/ruido de fondo) y ya cumplimos la ventana base.
+            # Cierra una ventana base sin voz.
             if tramasConVoz < self.MINIMO_TRAMAS_VOZ_ACTIVA and (
                 duracionAcumulada >= self.__duracionVentana
                 or duracionSilencioInicial >= self.__duracionVentana
             ):
                 break
 
-            # Caso B: Hubo voz y luego una pausa clara despues de alcanzar duracionMinima.
+            # Cierra despues de una pausa clara.
             pausaTemprana = max(self.DURACION_PAUSA_TEMPRANA_POR_DEFECTO, self.__duracionPausaCorte)
             if (duracionAcumulada >= self.__duracionMinima
                     and tramasConVoz >= self.MINIMO_TRAMAS_VOZ_ACTIVA
                     and silencioConsecutivo >= pausaTemprana):
                 break
 
-            # Caso C: Ya superamos la ventana objetivo (ej. 6.0s) y detectamos una micro-pausa entre palabras/frases.
+            # Aprovecha una pausa breve despues de la duracion objetivo.
             if duracionAcumulada >= self.__duracionVentana and silencioConsecutivo >= self.__duracionPausaCorte:
                 break
 
-            # Caso D: La persona hablo de corrido hasta duracionMaxima (ej. 10.0s) sin pausas largas.
+            # Limita las intervenciones sin pausas.
             # Cortamos en el punto de menor energia (valle acustico) de los ultimos 1.2s
             # y guardamos el resto en __bufferTramas para no cortar silabas ni perder audio.
             if duracionAcumulada >= self.__duracionMaxima:

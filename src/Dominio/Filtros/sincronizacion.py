@@ -1,4 +1,4 @@
-# Filtro que asigna cada frase transcrita a un hablante (SCRUM-790).
+"""Asigna cada frase transcrita a un hablante."""
 
 
 from bisect import bisect_right

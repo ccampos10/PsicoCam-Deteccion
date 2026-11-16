@@ -14,7 +14,7 @@ from src.entidades.SegmentoTranscripcion import SegmentoTranscripcion
 from src.entidades.SystemInfo import SystemInfo, NivelError
 from src.Dominio.debug import Debug
 
-# Silenciar advertencias de Triton en Windows cuando se usan funciones de timing de Whisper
+# Triton no se utiliza en Windows.
 warnings.filterwarnings("ignore", message=".*Failed to launch Triton kernels.*")
 
 RUTA_PROYECTO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -29,7 +29,7 @@ class FasterWhisperAdaptador(ITranscriptorAudio):
     UMBRAL_LOGPROB_POR_DEFECTO = -1.0
     UMBRAL_COMPRESION_POR_DEFECTO = 2.4
 
-    # Marcas de agua de subtitulos de entrenamiento (100% alucinaciones, nunca dichas en consulta).
+    # Frases espurias frecuentes en los datos de entrenamiento.
     FRASES_MARCA_AGUA_SUBTITULOS = {
         "subtitulos realizados por la comunidad de amara org",
         "subtitulos por la comunidad de amara org",
@@ -40,8 +40,7 @@ class FasterWhisperAdaptador(ITranscriptorAudio):
         "nos vemos en el proximo video",
     }
 
-    # Palabras reales que Whisper a veces inventa en silencio absoluto;
-    # SOLO se descartan si no_speech_prob es muy alto y la confianza acustica es muy baja.
+    # Solo se descartan cuando las metricas tambien indican silencio.
     PALABRAS_ALUCINACION_EN_SILENCIO = {
         "gracias",
         "muchas gracias",
@@ -104,11 +103,9 @@ class FasterWhisperAdaptador(ITranscriptorAudio):
             self.__contextoPorBox.pop(nBox, None)
 
     def cargarModelo(self) -> bool:
-        # Carga el modelo en memoria/VRAM
         return self.__obtenerModelo() is not None
 
     def transcribir(self, audio: AudioPreparado) -> list[SegmentoTranscripcion]:
-        # Ejecuta Whisper sobre el audio preparado y retorna los segmentos con marcas horarias.
         if audio is None:
             return []
 
@@ -286,21 +283,16 @@ class FasterWhisperAdaptador(ITranscriptorAudio):
         if not textoNormalizado:
             return True
 
-        # 1. Marcas de agua de subtitulos de YouTube/Amara (nunca son voz real en un box clinico)
         if textoNormalizado in self.FRASES_MARCA_AGUA_SUBTITULOS:
             return True
 
-        # 2. Si Whisper reporta alta probabilidad de no-voz y muy baja confianza acustica
         if probNoVoz >= self.__umbralNoVoz and avgLogProb < -0.60:
             return True
 
-        # 3. Repeticiones ciclicas extremas tipicas de alucinacion del decodificador
         if ratioCompresion > 2.8:
             return True
 
-        # 4. Palabras como "gracias" o "muchas gracias": SI alguien las dice de verdad,
-        # se conservan siempre. SOLO se descartan cuando Whisper indica alta probabilidad
-        # de silencio (probNoVoz >= 0.70) o confianza acustica muy negativa con energia casi nula.
+        # Conserva palabras reales salvo evidencia acustica de silencio.
         if textoNormalizado in self.PALABRAS_ALUCINACION_EN_SILENCIO:
             esAlucinacionEnSilencio = (
                 probNoVoz >= 0.70

@@ -55,7 +55,6 @@ class GrabadorAudio:
         self.ventanas += 1
         self.segundos_audio += len(audio) / self._sr
         rms = float(np.sqrt(np.mean(audio ** 2)))
-        #Debug.info("Grabador", f"#{self.ventanas} dur={len(audio) / self._sr:.2f}s hueco={hueco:+.2f}s rms={rms:.4f} pico={np.abs(audio).max():.3f} total={self.segundos_audio:.1f}/{self.minimo:.0f}s")
 
     def cerrar(self):
         if self._archivo is not None:

@@ -9,7 +9,7 @@ class ErrorTransporte(Exception):
 
     Indica que el flujo se perdio o nunca se establecio. El adaptador de
     streaming la captura para registrar la interrupcion y reintentar la
-    suscripcion (SCRUM-508).
+    suscripcion.
     """
 
     def __init__(self, mensaje: str, url: str = None, reintentable: bool = True):

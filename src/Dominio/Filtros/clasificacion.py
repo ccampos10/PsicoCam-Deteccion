@@ -1,35 +1,4 @@
-"""Filtro de clasificación de alertas (SCRUM-413).
-
-Entrada (un solo diccionario)::
-
-    {
-        "clasificacionLLM": {...},   # salida de ContextoLlama.data
-        "parametros": {...},         # salida de ParametrosAcusticos.data
-        "supervisor": "correo@...",  # opcional si se pasó al constructor
-        "nBox": 1,                   # opcional si se pasó al constructor
-        "fragmentoConversacion": "...",  # opcional; si falta se busca en clasificacionLLM
-    }
-
-Salida: una instancia de ``Alerta`` o ``None`` si no existe alerta. El resultado
-queda guardado en ``data``.
-
-Sigue el diagrama ``diagrama_clasificacion_alertas_mermaid.txt``:
-
-1. Si ``clasificacionLLM["esVD"]`` es verdadero -> alerta roja (ALTO, VD).
-2. Si ``clasificacionLLM["estaPlanificado"]`` es verdadero -> alerta roja (ALTO, RS).
-3. En cualquier otro caso, el modelo de clasificación predice el nivel de alerta.
-
-El modelo debe exponer ``predict([vector])`` y devolver ``None``/``"sin_alerta"``
-o un nivel (``"Bajo"``, ``"Medio"``, ``"Alto"``, ``NivelAlerta``, 1/2/3).
-También puede devolver ``{"nivel": ..., "categoria": ...}``. El vector de
-características respeta el orden de ``CARACTERISTICAS``.
-
-El modelo debe estar previamente entrenado y guardado con ``joblib``. Se carga
-desde ``rutaModelo`` o desde la variable de entorno ``MODELO_CLASIFICACION_RUTA``
-(también se acepta ``CLASIFICACION_MODELO_RUTA``). Si no se entrega ninguno de
-los dos, el filtro falla con ``ErrorClasificacion``: no se entrena ningún modelo
-en tiempo de ejecución.
-"""
+"""Clasificador supervisado opcional de alertas."""
 
 import math
 import os

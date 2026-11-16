@@ -2,19 +2,7 @@ from .filtro import Filtro
 
 
 class ObtenerAudio(Filtro):
-    """Filtro que expone la pista de audio del streaming de un box.
-
-    SCRUM-571: recibe la salida de ``ConexionStreaming`` (el transporte
-    activo ``ITransporteAudiovisual``) y separa la pista de audio de la de
-    video, guardando en ``data`` una referencia al flujo de audio para que
-    la consuma ``TranscribirAudio``.
-
-    La separacion video/audio ya la realiza el transporte (ffmpeg descarta
-    el video con ``-map 0:a:0 -vn`` y solo entrega ``TramaAudiovisual`` con
-    PCM s16le): este filtro no re-decodifica ni fragmenta, solo expone el
-    generador vivo ``transporte.tramas()`` manteniendo la naturaleza de
-    streaming continuo.
-    """
+    """Expone la pista de audio del transporte activo."""
 
     def __init__(self):
         self.__data = None
@@ -40,13 +28,9 @@ class ObtenerAudio(Filtro):
         if data is None:
             return None
 
-        # SCRUM-600: separar la pista de audio de la de video.
-        # El transporte solo entrega audio (el video se descarto en ffmpeg),
-        # asi que basta con exponer su generador de tramas sin copiarlo.
         tramas = data.tramas() if hasattr(data, "tramas") else data
         if tramas is None:
             return None
 
-        # SCRUM-601: guardar la referencia al streaming de audio en data.
         self.__data = tramas
         return self.__data

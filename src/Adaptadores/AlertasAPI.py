@@ -6,10 +6,9 @@ from src.Interfaces.IRegistroAlertas import IRegistroAlertas
 from src.entidades.Alerta import Alerta, NivelAlerta
 from src.Dominio.debug import Debug
 
-# Carga variables de entorno desde el archivo .env si existe
 load_dotenv()
 
-# Mapeo del nivel clínico (Alto, Medio, Bajo) al valor de semáforo que espera el backend
+# Convierte el nivel clinico al semaforo del backend.
 MAPA_NIVEL_A_BACKEND = {
     NivelAlerta.ALTO: "Rojo",
     NivelAlerta.MEDIO: "Amarillo",
@@ -18,7 +17,7 @@ MAPA_NIVEL_A_BACKEND = {
 
 
 class AlertasAPI(IRegistroAlertas):
-    """Adaptador HTTP para registrar alertas en la API del Backend (SCRUM-748)."""
+    """Registra alertas mediante la API del backend."""
 
     def __init__(self, correo: str = None, password: str = None, urlBase: str = None, sesion: requests.Session = None):
         self.__correo = correo or os.getenv("API_CORREO")
@@ -86,7 +85,6 @@ class AlertasAPI(IRegistroAlertas):
         fecha_hora_gen = fecha.isoformat() if hasattr(fecha, "isoformat") else str(fecha)
         fragmento = alerta.fragmentoConversacion or ""
 
-        # Mapea nivel si es Enum, o usa su valor directo si ya viene como string
         nivel_urgencia = (
             MAPA_NIVEL_A_BACKEND.get(alerta.nivel, alerta.nivel.value if hasattr(alerta.nivel, "value") else str(alerta.nivel))
         )
@@ -107,7 +105,7 @@ class AlertasAPI(IRegistroAlertas):
         }
 
     def registrar(self, alerta: Alerta):
-        """Registra la alerta en la API mediante POST a /api/alertas (SCRUM-753)."""
+        """Registra la alerta mediante POST /api/alertas."""
         payload = self.__payload_desde_alerta(alerta)
         res = self.__consulta("POST", "/api/alertas", data=payload)
         Debug.info("Alertas-API", f"Alerta registrada correctamente para el BOX {alerta.nBox}", Debug.success())

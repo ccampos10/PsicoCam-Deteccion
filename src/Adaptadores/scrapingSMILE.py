@@ -120,7 +120,6 @@ class ScrapingSMILE(IHorarioClinico):
             self.__cookie = ""
             res = self.__consulta(metodo, url, headers, data, False, True)
         elif res.status_code == 307:
-            # esto se ejecuta en un self.__consulta anidado en otro self.__consulta
             msg = "Las credenciales son rechazadas"
             Debug.info("ScrapingSMILE", msg, Debug.error())
             raise Exception(msg)
@@ -160,7 +159,6 @@ class ScrapingSMILE(IHorarioClinico):
         return correo
 
     def obtenerHorarioDiario(self, segundoIntento: bool = False) -> list[SesionClinica]:
-        # res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "clinica": 1, "fecha1": "2026-10-19", "fecha2": "2026-10-19", "codigomedico": 0})
         fechaActual = datetime.now().strftime("%Y-%m-%d")
         res = self.__consulta("POST", "/providencia/usmile/index.php/agenda/index/dashboard", data={"excel": 0, "imprimir": 0, "recargar": 1, "fecha1": fechaActual, "fecha2": fechaActual, "codigomedico": 0})
 
@@ -204,15 +202,6 @@ class ScrapingSMILE(IHorarioClinico):
                 sesion = SesionClinica(tiempoSesion, tiempoSesion+duracion, nBox, supervisor, nCita)
                 agenda.append(sesion)
 
-                # Debug.print(f"Fecha: {list_td[0].get_text(strip=True)}")
-                # Debug.print(f"Hora: {list_td[1].get_text(strip=True)}")
-                # Debug.print(f"Duracion: {list_td[2].get_text(strip=True)}")
-                # Debug.print(f"Documento: {list_td[3].get_text(strip=True)}")
-                # Debug.print(f"Paciente: {list_td[4].get_text(strip=True)}")
-                # Debug.print(f"Alumno: {list_td[5].get_text(strip=True)}")
-                # Debug.print(f"Box: {list_td[6].find(string=True, recursive=False).strip()}")
-                # Debug.print(f"Docente: {list_td[6].select_one(".docente").get("value")}")
-                # Debug.print("")
             agenda.sort(key=lambda x: x.horaInicio.time())
             return agenda
         except:

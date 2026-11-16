@@ -18,23 +18,7 @@ MAXIMO_ERRORES_CONSUMIDOR = 5
 
 
 class MediaMTXAdaptador(IStreaming):
-    """Adaptador que recibe en vivo el audio de los boxes desde MediaMTX.
-
-    El audio viaja incrustado como pista dentro del video que envian las
-    camaras, pero este proyecto solo trata esa pista de audio (el video se
-    descarta en ffmpeg): la senal entregada esta lista para los modelos de
-    transcripcion de voz y analisis acustico.
-
-    SCRUM-506: cada box se suscribe con los parametros de red de su
-        ``ConfiguracionBoxMediaMTX`` (IP, puerto, canal, protocolo y credenciales).
-        Si el protocolo primario falla de forma sostenida, se prueba el de respaldo
-        del mismo servidor (SRT <-> RTSP) sin intervencion del operador.
-    SCRUM-507: por cada box mantiene abierto un hilo de suscripcion que lee el
-        audio de forma continua y entrega bloques PCM a los
-        consumidores registrados (motores ASR y analisis acustico).
-    SCRUM-508: ante la perdida de senal reabre la suscripcion automaticamente con
-        retardo progresivo y aleatorio, registrando cada interrupcion en bitacora.
-    """
+    """Recibe y reconecta el audio de los boxes mediante MediaMTX."""
 
     def __init__(self, configuraciones: dict, registroBitacora: IRegistroBitacora = None,
                  opciones: OpcionesMediaMTX = None,
@@ -44,9 +28,7 @@ class MediaMTXAdaptador(IStreaming):
         self.__configuraciones = dict(configuraciones or {})
         self.__registroBitacora = registroBitacora
         self.__opciones = opciones or OpcionesMediaMTX()
-        # Compatibilidad: antes se inyectaba FabricaTransporte; ahora el unico
-        # transporte es ffmpeg (solo audio). Se acepta un objeto con .crear(),
-        # un callable (config, opciones) o None (creacion directa).
+        # Acepta una fabrica antigua o un creador de transporte inyectado.
         self.__creadorTransporte = creadorTransporte if creadorTransporte is not None else fabrica
         self.__estados = {nBox: EstadoBoxMediaMTX(nBox) for nBox in self.__configuraciones}
         self.__hilos = {}

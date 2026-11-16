@@ -38,7 +38,6 @@ class UsuariosSQLite(IUsuarios):
                 self.__sesion = requests.Session()
                 return self.__consulta(metodo, url, data, False, True)
             else:
-                # esto se ejecuta en un self.__consulta anidado en otro self.__consulta
                 msg = "Las credenciales son rechazadas"
                 Debug.info("Usuarios-SQLite", msg, Debug.error())
                 raise Exception(msg)

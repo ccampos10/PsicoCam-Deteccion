@@ -79,7 +79,7 @@ def _formantes(audio, sr: int, indicesVoz, salto: int):
 
 class ParametrosAcusticos(Filtro):
     """Filtro que extrae los parámetros acústicos relevantes (F0, jitter y formantes F1-F3)
-    del audio del paciente, SCRUM-411.
+    del audio del paciente.
 
     ``process`` recibe la salida del filtro de audio: un iterador de ``TramaAudiovisual``
     (PCM s16le), una sola trama, bytes PCM s16le o un arreglo numpy en float. Si recibe un

@@ -5,10 +5,7 @@ from pymongo import MongoClient
 from src.Interfaces.IRegistroAlertas import IRegistroAlertas
 from src.entidades.Alerta import Alerta, NivelAlerta
 
-# SCRUM-589: mapeo inverso al usado por el Backend para mostrar el nivel
-# (PsicoCam-Backend/src/services/alertaService.js: MAPA_NIVEL Rojo->Alto,
-# Amarillo->Medio, Verde->Bajo). Mongo guarda el semaforo; la entidad usa
-# el nivel clinico.
+# Convierte el nivel clinico al semaforo almacenado en MongoDB.
 MAPA_NIVEL_A_MONGO = {
     NivelAlerta.ALTO: "Rojo",
     NivelAlerta.MEDIO: "Amarillo",
@@ -17,10 +14,7 @@ MAPA_NIVEL_A_MONGO = {
 
 
 class AlertasMongo(IRegistroAlertas):
-    """Adaptador MongoDB de IRegistroAlertas (SCRUM-589).
-
-    Estandarizado según la convención de BitacoraMongo y HorarioOpMongo.
-    """
+    """Registra alertas en MongoDB."""
 
     def __init__(self, cliente=None, uri=None, nombreBase=None, nombreColeccion=None):
         self.__uri = uri or os.getenv("MONGODB_URI")

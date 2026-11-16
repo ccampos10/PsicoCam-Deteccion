@@ -1,8 +1,4 @@
-"""Genera alertas a partir del analisis contextual entregado por el LLM.
-
-Este filtro corresponde al flujo institucional vigente. No carga modelos
-supervisados ni depende de archivos ``.joblib``.
-"""
+"""Genera alertas a partir del analisis contextual del LLM."""
 
 from datetime import datetime
 

@@ -1,4 +1,4 @@
-"""Filtro de identificacion de hablantes (SCRUM-406).
+"""Filtro opcional de identificacion de hablantes.
 
 Toma la salida del filtro de audio (``ObtenerAudio.data``: iterador vivo
 de ``TramaAudiovisual`` en PCM s16le) y devuelve las marcas de tiempo de
@@ -49,7 +49,6 @@ class Diarizacion(Filtro):
 
     def __init__(self, modelo=None, sample_rate=MUESTREO_POR_DEFECTO,
                  fabrica_pipeline=None):
-        # SCRUM-644: el resultado vive en la variable privada __data.
         self.__data = []
         # Modelo diart inyectado (objeto, callable o lista de segmentos).
         # Si es None se crea con diart bajo demanda en process().
@@ -254,7 +253,7 @@ class Diarizacion(Filtro):
         return segmentos
 
     def _a_resultado(self, segmentos, persistente=False):
-        """Normaliza a [{hora: persona}] ordenado por hora (SCRUM-406).
+        """Normaliza a [{hora: persona}] ordenado por hora.
 
         Las etiquetas crudas de diart (0, 1, "SPEAKER_00"...) se renombran a
         "Persona1", "Persona2"... segun su primera aparicion, para que el

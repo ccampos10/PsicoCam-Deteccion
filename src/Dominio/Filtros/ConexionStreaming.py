@@ -43,18 +43,7 @@ def crearMediaMTXStreaming(configuracionesMediaMTX: dict = None,
                              opciones=opcionesMediaMTX)
 
 class ConexionStreaming(Filtro):
-    """Filtro que gestiona la conexion de transmision de un box.
-
-    SCRUM-570: establece una conexion en tiempo real con el streaming del
-    box indicado a traves de MediaMTX y conserva la referencia viva en
-    ``data`` para que el filtro posterior (ObtenerAudio) la consuma como
-    fuente de lectura constante en memoria, sin fragmentarla.
-
-    El filtro maneja internamente las instancias de OBS y MediaMTX: el
-    pipeline debe usar ``crearConexionStreaming()`` y no crear adaptadores.
-    Los parametros ``obs``/``streaming`` existen SOLO para tests e inversion
-    de dependencias; su uso desde el pipeline rompe el encapsulamiento.
-    """
+    """Gestiona la transmision de un box mediante OBS y MediaMTX."""
 
     def __init__(self, obs: IStreaming = None, streaming: IStreaming = None,
                  configuracionesMediaMTX: dict = None,
@@ -130,9 +119,6 @@ class ConexionStreaming(Filtro):
         self._data = None
         if not self.__continuar():
             return None
-        # SCRUM-572: iniciar la transmision en el OBS del box correspondiente.
-        # La logica de la notificacion y manejo de errores la maneja el adaptador OBS y el pipeline
-        
         self.__obs.iniciar(nBox)
         if not self.__esperar(3.0):
             return None
@@ -157,19 +143,3 @@ class ConexionStreaming(Filtro):
             espera = self.__opcionesMediaMTX.siguienteEspera(espera)
 
         return None
-
-# Guardar trama de audio
-# import wave
-# first = True
-# with wave.open("captura.wav", "wb") as wav:
-#     # wav.setnchannels(2)       # usa trama.canales
-#     wav.setsampwidth(2)       # 16 bits
-#     # wav.setframerate(48000)   # usa trama.muestreo
-#     for i, trama in enumerate(conexion.tramas()):
-#         if first:
-#             wav.setnchannels(trama.canales)
-#             wav.setframerate(trama.muestreo)
-#             first = False
-#         wav.writeframes(trama.audio)
-#         if i >= 500:          # detén la captura cuando quieras
-#             break

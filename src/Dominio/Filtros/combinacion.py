@@ -1,4 +1,4 @@
-"""SCRUM-412: junta los parámetros acústicos con la clasificación del LLM.
+"""Junta los parámetros acústicos con la clasificación del LLM.
 
 Entrada: ContextoLlama.data (dict de booleanos) y ParametrosAcusticos.data (dict de números).
 Salida: {"parametros": {...}, "clasificacionLLM": {...}}, que usará el filtro de calificación.
@@ -27,7 +27,6 @@ class Combinacion(Filtro):
         if parametros is not None and not isinstance(parametros, dict):
             raise TypeError("parametros debe ser el diccionario del filtro de parámetros acústicos o None.")
 
-        # Copias profundas: el resultado no queda ligado a los objetos de los otros filtros.
         self.__data = {
             "parametros": deepcopy(parametros),
             "clasificacionLLM": deepcopy(clasificacionLLM),

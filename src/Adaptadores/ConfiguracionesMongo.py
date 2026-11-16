@@ -22,7 +22,7 @@ class ConfiguracionesMongo(IConfiguracion):
             raise ValueError(f"El documento en '{self.__nombreColeccionNotificaciones}' debe contener el campo 'modo'.")
         return modo
 
-    # Consulta el primer registro del documento de notificaciones_correo y devuelve incluirAdministradores.
+    # Lee la preferencia de copia a administradores.
     def incluirAdministradores(self) -> bool:
         documento = self.__cliente[self.__nombreBase][self.__nombreColeccionNotificaciones].find_one({})
         if documento is None:

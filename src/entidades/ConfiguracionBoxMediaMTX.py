@@ -12,9 +12,6 @@ class ProtocoloMediaMTX:
 class ConfiguracionBoxMediaMTX:
     """Parametros de red de un box clinico para leer su flujo desde MediaMTX.
 
-    SCRUM-506: centraliza la IP/puerto, el canal (path) y las credenciales usadas
-    para la conexion directa con el servidor de streaming MediaMTX.
-
     MediaMTX publica cada box como un *path* (por ejemplo ``box1``) y lo expone
     simultaneamente por SRT (puerto 8890) y por RTSP (puerto 8554). El formato
     de lectura por SRT es::

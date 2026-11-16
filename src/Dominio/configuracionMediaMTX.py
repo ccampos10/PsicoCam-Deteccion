@@ -10,7 +10,6 @@ SALA_ESPEJO = -1
 def cargarConfiguracionesMediamtx(cantidadBoxes: int = CANTIDAD_BOXES) -> dict:
     """Arma la configuracion de red de cada box clinico a partir de las variables de entorno.
 
-    SCRUM-506: centraliza IP, puerto, canal (path), protocolo y credenciales de MediaMTX.
     Devuelve solo los boxes que quedaron configurados, de modo que main.py pueda
     informar quais quedaron fuera sin interferir con los que si operan.
     """

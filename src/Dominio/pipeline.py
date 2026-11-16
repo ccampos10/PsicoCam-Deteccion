@@ -7,7 +7,6 @@ from src.Adaptadores.BitacoraAPI import BitacoraAPI
 from src.entidades.SystemInfo import SystemInfo, NivelError
 from src.Adaptadores.AlertasAPI import AlertasAPI
 
-# Remplazar por los scripts en donde se implementa cada filtro
 from src.Dominio.Filtros.ConexionStreaming import ConexionStreaming
 from src.Dominio.Filtros.ObtenerAudio import ObtenerAudio
 from src.Dominio.Filtros.PrepararAudio import PrepararAudio
@@ -36,7 +35,7 @@ class Pipeline:
             self.__observador(etapa, dato)
 
     def __continuar(self) -> bool:
-        """Verifica si el orquestador indico que ya se debe de terminar el procedimiento"""
+        """Indica si el proceso debe continuar."""
         return self.__stop_event is None or not self.__stop_event.is_set()
 
     @staticmethod
@@ -51,12 +50,6 @@ class Pipeline:
             self.grabar.cerrar()
 
     def start(self):
-        """
-        Indagar en como obtener el flujo de audio y video, hay que crear fragmentos de x segundos, o se puede trabajar con ellos en streaming.
-        Es necesario generar una cola de procesamiento??
-        """
-
-        # Iniciar filtros
         prepararAudio = PrepararAudio()
         from src.Adaptadores.FasterWhisperAdaptador import FasterWhisperAdaptador
         transcripcion = TranscribirAudio(
@@ -72,13 +65,12 @@ class Pipeline:
         )
         audio = ObtenerAudio()
         transmision = None
-        # self.grabar = GrabadorAudio("captura_prepararAudio.wav", minimo_segundos=60) # SOLO PARA PRUEBAS
 
         if self.__fuente is None:
             transmision = ConexionStreaming(
                 registroBitacora=self.__bitacora,
                 stop_event=self.__stop_event,
-            ) # cargar este como el ultimo filtro, para que no se descarten tramas
+            )
             res = transmision.process(self.__nBox)
             if not res:
                 if not self.__continuar():
@@ -99,7 +91,6 @@ class Pipeline:
             if audio.data is None or transmision.data is None or transmision.data.metricas().get("leyendoAudio", False) is False or transmision.data.estaActivo() is False:
                 if transmision is None:
                     break
-                # Segundo intento
                 transmision.process(self.__nBox)
                 audio.process(transmision.data)
                 if audio.data is None:
@@ -125,7 +116,6 @@ class Pipeline:
                     Debug.info(f"Pipeline-{self.__nBox}", "Ocurrio un error con la conexion de streaming")
                     continue
 
-            # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
             try:
                 prepararAudio.process(audio.data)
             except Exception as e:
@@ -136,15 +126,10 @@ class Pipeline:
                     Debug.info(f"Pipeline-{self.__nBox}", f"No se pudo registrar en bitacora: {str(e)}", Debug.warning())
                 continue
             self.__observar("PrepararAudio", prepararAudio.data)
-            # prepararAudio.data queda listo para transcripcion y analisis acustico.
-
-            # Si el bloque completo es silencio, se evita ejecutar transcripcion y LLM.
+            # No se ejecutan modelos sobre bloques sin voz.
             if prepararAudio.data is None or prepararAudio.data.esSilencio:
                 continue
-            # self.grabar.agregar(prepararAudio.data) # SOLO PARA PRUEBAS
-            # self.grabar.agregarPitido() # Agregar pitido entre ventanas
 
-            # Realizar la transcripción
             transcripcion.process(prepararAudio.data)
             self.__observar("TranscribirAudio", transcripcion.data)
             if not transcripcion.data:
@@ -154,11 +139,7 @@ class Pipeline:
                     Debug.warning(),
                 )
                 continue
-            # transcripcion.data # Obtiene el objeto que hace referencia a la transcripción
-
-            # La diarizacion no forma parte del despliegue institucional actual.
-            # El LLM recibe las frases como intervenciones del paciente y aplica
-            # el prompt de contexto configurado para este flujo.
+            # Sin diarizacion, las frases se analizan como intervenciones del paciente.
             fragmento = ""
             dic = []
             for s in transcripcion.data:
@@ -176,14 +157,10 @@ class Pipeline:
                 continue
             Debug.info(f"Pipeline-{self.__nBox}", fragmento, Debug.success())
 
-            # Obtener parametros acusticos
             parametrosAcusticos = ParametrosAcusticos()
             parametrosAcusticos.process(prepararAudio.data)
             self.__observar("ParametrosAcusticos", parametrosAcusticos.data)
             Debug.info(f"Pipeline-{self.__nBox}", parametrosAcusticos.data)
-            # parametrosAcusticos.data # Obtiene el objeto que hace referencia a los parametros acusticos
-
-            # Obtener el contexto de la conversacion
             testLLM = os.getenv("MODELOLLM_TEST", "false").lower() == "true"
             try:
                 modeloLLM.process(dic, test=testLLM, sinDiarizacion=True)
@@ -213,13 +190,10 @@ class Pipeline:
             self.__observar("ContextoLlama", modeloLLM.data)
             Debug.info(f"Pipeline-{self.__nBox}", modeloLLM.data)
 
-            # Juntar parametros acusticos con el contexto detectado por el LLM
             combinacion.process(modeloLLM.data, parametrosAcusticos.data)
             self.__observar("Combinacion", combinacion.data)
-            # combinacion.data sigue el formato {"parametros": {...}, "clasificacionLLM": {...}}
 
-            # Generar la alerta exclusivamente desde el contexto entregado por
-            # el LLM. No se carga ni ejecuta un clasificador supervisado.
+            # El flujo vigente genera alertas sin un clasificador supervisado.
             generadorAlertaContexto.process({
                 **combinacion.data,
                 "fragmentoConversacion": fragmento,
@@ -227,7 +201,6 @@ class Pipeline:
             self.__observar("AlertaContexto", generadorAlertaContexto.data)
             Debug.info(f"Pipeline-{self.__nBox}", generadorAlertaContexto.data)
 
-            # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
             if generadorAlertaContexto.data is not None:
                 try:
                     filtroNotificacion = FiltroNotificacion(registroBitacora=self.__bitacora, registroAlerta=self.__alertas, notificador=self.__notificador)

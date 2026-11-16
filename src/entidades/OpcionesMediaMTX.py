@@ -4,13 +4,7 @@ import random
 class OpcionesMediaMTX:
     """Ajustes de la recepcion de audio de MediaMTX y de la reconexion automatica.
 
-    Solo se trata la pista de audio incrustada en el video (PCM s16le listo
-    para ASR): no hay parametros de video.
-
-    SCRUM-506: parametros de red y decodificacion del audio.
-    SCRUM-507: ``colaMaxima`` y ``milisegundosAudio`` gobiernan el flujo continuo.
-    SCRUM-508: ``delayInicialReconexion``, ``factorReconexion``, ``delayMaximoReconexion``,
-    ``jitter`` y ``maxIntentos`` definen la politica de reconexion ante caidas de red.
+    Solo se procesa la pista PCM s16le; el video se descarta.
     """
 
     def __init__(self,
