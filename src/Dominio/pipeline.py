@@ -14,7 +14,7 @@ from src.Dominio.Filtros.PrepararAudio import PrepararAudio
 from src.Dominio.Filtros.TranscribirAudio import TranscribirAudio
 from src.Dominio.Filtros.parametrosAcusticos import ParametrosAcusticos
 from src.Dominio.Filtros.contextoLlama import ContextoLlama
-from src.Dominio.Filtros.clasificacion import Clasificacion
+from src.Dominio.Filtros.alertaContexto import AlertaContexto
 from src.Dominio.Filtros.FiltroNotificacion import FiltroNotificacion
 from src.Dominio.Filtros.combinacion import Combinacion
 
@@ -65,7 +65,10 @@ class Pipeline:
         )
         modeloLLM = ContextoLlama()
         combinacion = Combinacion()
-        modeloClasificacion = Clasificacion(supervisor=self.__supervisor, nBox=self.__nBox, sinModelo=True)
+        generadorAlertaContexto = AlertaContexto(
+            supervisor=self.__supervisor,
+            nBox=self.__nBox,
+        )
         audio = ObtenerAudio()
         transmision = None
         # self.grabar = GrabadorAudio("captura_prepararAudio.wav", minimo_segundos=60) # SOLO PARA PRUEBAS
@@ -106,9 +109,9 @@ class Pipeline:
             # Preparar el audio para el modelo de transcripcion (ventana dinamica con corte en pausas)
             prepararAudio.process(audio.data)
             self.__observar("PrepararAudio", prepararAudio.data)
-            # prepararAudio.data # Obtiene el AudioPreparado listo para transcripcion, diarizacion y acustica
+            # prepararAudio.data queda listo para transcripcion y analisis acustico.
 
-            # Si el bloque completo es silencio, se evita ejecutar diarizacion, transcripcion y LLM
+            # Si el bloque completo es silencio, se evita ejecutar transcripcion y LLM.
             if prepararAudio.data is None or prepararAudio.data.esSilencio:
                 continue
             # self.grabar.agregar(prepararAudio.data) # SOLO PARA PRUEBAS
@@ -154,16 +157,17 @@ class Pipeline:
             self.__observar("Combinacion", combinacion.data)
             # combinacion.data sigue el formato {"parametros": {...}, "clasificacionLLM": {...}}
 
-            # Aplicar el modelo de clasificacion
-            modeloClasificacion.process({
+            # Generar la alerta exclusivamente desde el contexto entregado por
+            # el LLM. No se carga ni ejecuta un clasificador supervisado.
+            generadorAlertaContexto.process({
                 **combinacion.data,
                 "fragmentoConversacion": fragmento,
             })
-            self.__observar("Clasificacion", modeloClasificacion.data)
-            Debug.info(f"Pipeline-{self.__nBox}", modeloClasificacion.data)
+            self.__observar("AlertaContexto", generadorAlertaContexto.data)
+            Debug.info(f"Pipeline-{self.__nBox}", generadorAlertaContexto.data)
 
             # Notificar al supervisor usando el filtro correspondiente (SCRUM-417)
-            if modeloClasificacion.data is not None:
+            if generadorAlertaContexto.data is not None:
                 try:
                     filtroNotificacion = FiltroNotificacion(registroBitacora=self.__bitacora, registroAlerta=self.__alertas, notificador=self.__notificador)
                 except Exception as e:
@@ -172,5 +176,5 @@ class Pipeline:
                     self.__bitacora.registrar(error)
                     return
 
-                filtroNotificacion.process(modeloClasificacion.data)
-                self.__observar("FiltroNotificacion", modeloClasificacion.data)
+                filtroNotificacion.process(generadorAlertaContexto.data)
+                self.__observar("FiltroNotificacion", generadorAlertaContexto.data)

@@ -80,7 +80,14 @@ class Clasificacion(Filtro):
         self.__sinModelo = sinModelo
         if modelo is not None and not callable(getattr(modelo, "predict", None)):
             raise TypeError("El modelo debe exponer un método predict(X).")
-        self.__modelo = modelo if modelo is not None else self.__cargarModelo(rutaModelo)
+        # El despliegue institucional actual clasifica exclusivamente con las
+        # respuestas de contexto del LLM. ``sinModelo=True`` evita cargar o
+        # exigir joblib; el soporte para un modelo supervisado queda como una
+        # extensión futura, activable de manera explícita.
+        if self.__sinModelo and modelo is None and not rutaModelo:
+            self.__modelo = None
+        else:
+            self.__modelo = modelo if modelo is not None else self.__cargarModelo(rutaModelo)
 
     @property
     def data(self):
