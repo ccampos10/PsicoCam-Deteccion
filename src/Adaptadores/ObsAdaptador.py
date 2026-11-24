@@ -1,4 +1,5 @@
 import obsws_python as obs
+import os
 from datetime import datetime
 import ipaddress
 import re
@@ -98,7 +99,13 @@ class ObsAdaptador(IStreaming):
     def __descubrirBoxes(self, red: str = None, puerto: int = 4455, password: str = None) -> dict:
         """Escanea la red en busca de OBS activos y devuelve {numeroBox: ip}."""
         Debug.info("Obs", "Buscando OBSs en la red...")
-        red = red or self.__detectarRedLocal()
+
+        red = red or os.getenv("OBS_RED_ESCANEO") or self.__detectarRedLocal()
+        puerto = int(os.getenv("OBS_PUERTO") or puerto)
+
+        if password is None:
+            password = os.getenv("OBS_PASSWORD") or None
+            
         try:
             redIp = ipaddress.ip_network(red, strict=False)
         except (ValueError, TypeError):

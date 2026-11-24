@@ -1,5 +1,4 @@
-# Dependencias generales de desarrollo. El despliegue institucional se instala
-# exclusivamente desde installers/common/requirements-runtime.txt.
+# Dependencias generales de desarrollo.
 obsws-python==1.8.0
 python-dotenv==1.2.4
 numpy==1.26.4
@@ -12,7 +11,6 @@ beautifulsoup4==4.15.0
 cryptography==50.0.2
 requests==2.34.2
 
-# Extensión futura para un clasificador supervisado institucional. No forma
-# parte del runtime ni del flujo actual basado en contexto.
+# Extensión futura para un clasificador
 joblib==1.6.0
 scikit-learn==1.9.1
